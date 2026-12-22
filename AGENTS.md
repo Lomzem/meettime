@@ -1,3 +1,4 @@
-- Absolutely no explanatory text, prose, or copy is allowed in the UI.
-- Absolutely no subtitles or subheadings allowed in the UI.
-- You must structure the project to have one directory per feature.
+- Explanatory text, prose, or copy are **banned** from the UI.
+- Subtitles and subheadings are **banned** from the UI.
+- You **must** structure the project to have one directory per feature.
+- You **must** structure the project to have **deep modules**.
