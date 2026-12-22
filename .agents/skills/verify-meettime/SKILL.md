@@ -35,7 +35,7 @@ Read every result with the `/statechart` skill: it prints each violated rule as 
 
 ## Coverage Map & Sync Baseline
 
-- **Sync baseline commit:** `660d4e8001bb0e56d6bbbc02a64af9f184ff1353` (advance only after confirming `specs/MeettimeClient.tla` matches the covered files at the new commit and `bun run verify:tla` passes).
+- **Sync baseline commit:** `d38c7dbdd123d877df2291adc035a3a94c5309c0` (advance only after confirming `specs/MeettimeClient.tla` matches the covered files at the new commit and `bun run verify:tla` passes).
 - **Model size:** 1,497 states generated, 336 distinct states, depth 11 (`<= 500` distinct states).
 - **Files and functions modeled 1-to-1:**
   - `src/domain/app-state.ts`: `createInitialState`, `visibleSelectedCodes`, `loadSucceeded`, `loadFailed`, `retryLoad`, `toggleSubject`, `toggleLevel`, `clearLevels`, `clearSubjects`, `otherTabStorageUpdated`.
