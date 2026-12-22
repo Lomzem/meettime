@@ -362,7 +362,7 @@ export function App() {
 					<span aria-hidden={!dataset}>{dataset?.term.label ?? '\u00A0'}</span>
 					<a
 						href="https://github.com/Lomzem/meettime"
-						className="relative inline-block rounded-sm py-0.5 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-current after:transition-transform after:duration-200 after:ease-out hover:text-foreground hover:after:scale-x-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						className="relative inline-block w-11 rounded-sm py-0.5 text-right leading-4 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-current after:transition-transform after:duration-200 after:ease-out hover:text-foreground hover:after:scale-x-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					>
 						GitHub
 					</a>
