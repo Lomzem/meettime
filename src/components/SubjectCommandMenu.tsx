@@ -60,7 +60,7 @@ export function SubjectCommandMenu({
 			/>
 			<CommandList id="subject-picker-list" aria-multiselectable="true" aria-label="Subjects">
 				{filteredSubjects.length === 0 ? (
-					<div className="py-6 text-center text-sm text-muted-foreground">No subjects found.</div>
+					<div className="py-6 text-center text-sm text-muted-foreground">No results</div>
 				) : (
 					<CommandGroup>
 						{filteredSubjects.map((subject) => (

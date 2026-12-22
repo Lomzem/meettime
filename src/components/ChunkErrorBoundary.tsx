@@ -7,12 +7,10 @@ export interface ChunkErrorBoundaryProps {
 	readonly className?: string;
 	readonly onError?: () => void;
 	readonly onDismiss?: () => void;
-	readonly resetKey?: string | number;
 }
 
 interface ChunkErrorBoundaryState {
 	readonly failed: boolean;
-	readonly prevResetKey: string | number | undefined;
 }
 
 export class ChunkErrorBoundary extends Component<
@@ -20,22 +18,11 @@ export class ChunkErrorBoundary extends Component<
 	ChunkErrorBoundaryState
 > {
 	override state: ChunkErrorBoundaryState = {
-		failed: false,
-		prevResetKey: this.props.resetKey
+		failed: false
 	};
 
-	static getDerivedStateFromError(): Partial<ChunkErrorBoundaryState> {
+	static getDerivedStateFromError(): ChunkErrorBoundaryState {
 		return { failed: true };
-	}
-
-	static getDerivedStateFromProps(
-		props: ChunkErrorBoundaryProps,
-		state: ChunkErrorBoundaryState
-	): ChunkErrorBoundaryState | null {
-		if (props.resetKey !== state.prevResetKey) {
-			return { failed: false, prevResetKey: props.resetKey };
-		}
-		return null;
 	}
 
 	override componentDidCatch(): void {
@@ -50,11 +37,11 @@ export class ChunkErrorBoundary extends Component<
 			<div
 				role="alert"
 				className={cn(
-					'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive',
+					'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive dark:border-red-400/30 dark:bg-red-950/30 dark:text-red-400',
 					this.props.className
 				)}
 			>
-				<span>Could not load this section. Reload to try again.</span>
+				<span>Failed to load</span>
 				<div className="flex items-center gap-2">
 					{this.props.onDismiss && (
 						<Button variant="ghost" size="sm" onClick={this.props.onDismiss}>

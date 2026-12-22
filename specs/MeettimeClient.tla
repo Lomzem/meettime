@@ -4,29 +4,30 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS
     MaxRequests,
     DatasetCodes,
-    StaleCode
+    StaleCode,
+    DatasetLevels
 
-ASSUME StaleCode \notin DatasetCodes /\ "NONE" \notin DatasetCodes
+ASSUME StaleCode \notin DatasetCodes
 
 VARIABLES
     load,
     requestId,
     responseEligibleRequestIds,
     datasetReqId,
-    home,
     selectionCodes,
     savedCodes,
-    linkCodes,
+    selectionLevels,
+    savedLevels,
     storageBlocked,
-    hasPendingStorageEvent,
-    lastAddedCode
+    hasPendingStorageEvent
 
-vars == <<load, requestId, responseEligibleRequestIds, datasetReqId, home,
-          selectionCodes, savedCodes, linkCodes, storageBlocked,
-          hasPendingStorageEvent, lastAddedCode>>
+vars == <<load, requestId, responseEligibleRequestIds, datasetReqId,
+          selectionCodes, savedCodes, selectionLevels, savedLevels,
+          storageBlocked, hasPendingStorageEvent>>
 
 AllCodes == DatasetCodes \cup {StaleCode}
-ExternalSavedValues == {{}, DatasetCodes}
+ExternalSavedCodes == {{}, DatasetCodes}
+ExternalSavedLevels == SUBSET DatasetLevels
 RequestIds == 1..MaxRequests
 
 VisibleSelectedCodes ==
@@ -37,13 +38,12 @@ TypeOK ==
     /\ requestId \in RequestIds
     /\ responseEligibleRequestIds \subseteq RequestIds
     /\ datasetReqId \in 0..MaxRequests
-    /\ home \in {"storage", "link"}
     /\ selectionCodes \subseteq AllCodes
     /\ savedCodes \subseteq AllCodes
-    /\ linkCodes \subseteq AllCodes
+    /\ selectionLevels \subseteq DatasetLevels
+    /\ savedLevels \subseteq DatasetLevels
     /\ storageBlocked \in BOOLEAN
     /\ hasPendingStorageEvent \in BOOLEAN
-    /\ lastAddedCode \in DatasetCodes \cup {"NONE"}
 
 Init ==
     /\ load = "Loading"
@@ -51,15 +51,11 @@ Init ==
     /\ responseEligibleRequestIds = {1}
     /\ datasetReqId = 0
     /\ savedCodes = {StaleCode}
+    /\ savedLevels = DatasetLevels
     /\ storageBlocked \in BOOLEAN
     /\ hasPendingStorageEvent = FALSE
-    /\ lastAddedCode = "NONE"
-    /\ \/ /\ home = "storage"
-          /\ linkCodes = {}
-          /\ selectionCodes = IF storageBlocked THEN {} ELSE savedCodes
-       \/ /\ home = "link"
-          /\ linkCodes = DatasetCodes
-          /\ selectionCodes = linkCodes
+    /\ selectionCodes = IF storageBlocked THEN {} ELSE savedCodes
+    /\ selectionLevels = IF storageBlocked THEN {} ELSE savedLevels
 
 LoadSucceeded(r) ==
     /\ r \in responseEligibleRequestIds
@@ -68,8 +64,7 @@ LoadSucceeded(r) ==
        THEN /\ load' = "Ready"
             /\ datasetReqId' = r
        ELSE UNCHANGED <<load, datasetReqId>>
-    /\ lastAddedCode' = "NONE"
-    /\ UNCHANGED <<requestId, home, selectionCodes, savedCodes, linkCodes,
+    /\ UNCHANGED <<requestId, selectionCodes, savedCodes, selectionLevels, savedLevels,
                    storageBlocked, hasPendingStorageEvent>>
 
 LoadFailed(r) ==
@@ -79,8 +74,7 @@ LoadFailed(r) ==
             /\ UNCHANGED <<responseEligibleRequestIds, datasetReqId>>
        ELSE /\ responseEligibleRequestIds' = responseEligibleRequestIds \ {r}
             /\ UNCHANGED <<load, datasetReqId>>
-    /\ lastAddedCode' = "NONE"
-    /\ UNCHANGED <<requestId, home, selectionCodes, savedCodes, linkCodes,
+    /\ UNCHANGED <<requestId, selectionCodes, savedCodes, selectionLevels, savedLevels,
                    storageBlocked, hasPendingStorageEvent>>
 
 RetryLoad ==
@@ -89,60 +83,74 @@ RetryLoad ==
     /\ requestId' = requestId + 1
     /\ load' = "Loading"
     /\ responseEligibleRequestIds' = responseEligibleRequestIds \cup {requestId + 1}
-    /\ lastAddedCode' = "NONE"
-    /\ UNCHANGED <<datasetReqId, home, selectionCodes, savedCodes, linkCodes,
+    /\ UNCHANGED <<datasetReqId, selectionCodes, savedCodes, selectionLevels, savedLevels,
                    storageBlocked, hasPendingStorageEvent>>
 
 ToggleSubject(c) ==
     /\ load = "Ready"
     /\ c \in DatasetCodes
-    /\ LET adding == c \notin selectionCodes
-           nextCodes == IF adding
-                        THEN selectionCodes \cup {c}
-                        ELSE selectionCodes \ {c}
+    /\ LET nextCodes == IF c \in selectionCodes
+                        THEN selectionCodes \ {c}
+                        ELSE selectionCodes \cup {c}
        IN /\ selectionCodes' = nextCodes
-          /\ lastAddedCode' = IF adding THEN c ELSE "NONE"
-          /\ IF home = "storage"
-             THEN /\ savedCodes' = IF storageBlocked THEN savedCodes ELSE nextCodes
-                  /\ UNCHANGED linkCodes
-             ELSE /\ linkCodes' = nextCodes
-                  /\ UNCHANGED savedCodes
-    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId, home,
-                   storageBlocked, hasPendingStorageEvent>>
+          /\ savedCodes' = IF storageBlocked THEN savedCodes ELSE nextCodes
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   selectionLevels, savedLevels, storageBlocked, hasPendingStorageEvent>>
+
+ToggleLevel(l) ==
+    /\ load = "Ready"
+    /\ l \in DatasetLevels
+    /\ LET nextLevels == IF l \in selectionLevels
+                         THEN selectionLevels \ {l}
+                         ELSE selectionLevels \cup {l}
+       IN /\ selectionLevels' = nextLevels
+          /\ savedLevels' = IF storageBlocked THEN savedLevels ELSE nextLevels
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   selectionCodes, savedCodes, storageBlocked, hasPendingStorageEvent>>
+
+ClearLevels ==
+    /\ load = "Ready"
+    /\ selectionLevels # {}
+    /\ selectionLevels' = {}
+    /\ savedLevels' = IF storageBlocked THEN savedLevels ELSE {}
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   selectionCodes, savedCodes, storageBlocked, hasPendingStorageEvent>>
 
 ClearSubjects ==
     /\ load = "Ready"
     /\ selectionCodes # {}
     /\ selectionCodes' = {}
-    /\ lastAddedCode' = "NONE"
-    /\ IF home = "storage"
-       THEN /\ savedCodes' = IF storageBlocked THEN savedCodes ELSE {}
-            /\ UNCHANGED linkCodes
-       ELSE /\ linkCodes' = {}
-            /\ UNCHANGED savedCodes
-    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId, home,
+    /\ selectionLevels' = {}
+    /\ savedCodes' = IF storageBlocked THEN savedCodes ELSE {}
+    /\ savedLevels' = IF storageBlocked THEN savedLevels ELSE {}
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
                    storageBlocked, hasPendingStorageEvent>>
 
-OtherTabStorageUpdate(newCodes) ==
+OtherTabStorageUpdate(newCodes, newLevels) ==
     /\ ~storageBlocked
     /\ ~hasPendingStorageEvent
-    /\ newCodes \in ExternalSavedValues
-    /\ newCodes # savedCodes
+    /\ \/ /\ newCodes \in ExternalSavedCodes
+          /\ newCodes # savedCodes
+          /\ newLevels = savedLevels
+       \/ /\ newLevels \in ExternalSavedLevels
+          /\ newLevels # savedLevels
+          /\ newCodes = savedCodes
+       \/ /\ newCodes = {}
+          /\ newLevels = {}
+          /\ (savedCodes # {} \/ savedLevels # {})
     /\ savedCodes' = newCodes
+    /\ savedLevels' = newLevels
     /\ hasPendingStorageEvent' = TRUE
-    /\ lastAddedCode' = "NONE"
-    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId, home,
-                   selectionCodes, linkCodes, storageBlocked>>
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   selectionCodes, selectionLevels, storageBlocked>>
 
 ReceiveStorageEvent ==
     /\ hasPendingStorageEvent
     /\ hasPendingStorageEvent' = FALSE
-    /\ lastAddedCode' = "NONE"
-    /\ IF home = "storage"
-       THEN selectionCodes' = savedCodes
-       ELSE UNCHANGED selectionCodes
-    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId, home,
-                   savedCodes, linkCodes, storageBlocked>>
+    /\ selectionCodes' = savedCodes
+    /\ selectionLevels' = savedLevels
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   savedCodes, savedLevels, storageBlocked>>
 
 RetriesExhaustedStutter ==
     /\ load = "Failed"
@@ -156,56 +164,86 @@ Next ==
     \/ \E r \in RequestIds : LoadFailed(r)
     \/ RetryLoad
     \/ \E c \in DatasetCodes : ToggleSubject(c)
+    \/ \E l \in DatasetLevels : ToggleLevel(l)
+    \/ ClearLevels
     \/ ClearSubjects
-    \/ \E codes \in ExternalSavedValues : OtherTabStorageUpdate(codes)
+    \/ \E codes \in ExternalSavedCodes \cup {savedCodes},
+          levels \in ExternalSavedLevels :
+          OtherTabStorageUpdate(codes, levels)
     \/ ReceiveStorageEvent
     \/ RetriesExhaustedStutter
 
 Spec == Init /\ [][Next]_vars
 
-LinkUrlMatchesSelection ==
-    (home = "link") => (linkCodes = selectionCodes)
-
 ReadyDatasetConsistent ==
     (load = "Ready") <=> (datasetReqId \in RequestIds /\ datasetReqId = requestId)
 
-StorageFailurePreservesInMemorySelection ==
-    /\ storageBlocked => (savedCodes = {StaleCode})
-    /\ (lastAddedCode # "NONE") => (lastAddedCode \in selectionCodes)
-
 StorageSelectionConverges ==
-    (home = "storage" /\ ~storageBlocked /\ ~hasPendingStorageEvent) => (selectionCodes = savedCodes)
+    (~storageBlocked /\ ~hasPendingStorageEvent) =>
+        (selectionCodes = savedCodes /\ selectionLevels = savedLevels)
 
 IsExternalTabUpdate ==
     /\ ~hasPendingStorageEvent
     /\ hasPendingStorageEvent'
-    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId, home,
-                   selectionCodes, linkCodes, storageBlocked>>
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   selectionCodes, selectionLevels, storageBlocked>>
 
-IsClientStorageEdit ==
-    /\ home = "storage"
+IsClientSubjectEdit ==
     /\ ~storageBlocked
     /\ load = "Ready"
     /\ selectionCodes' = savedCodes'
     /\ selectionCodes' # selectionCodes
-    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId, home,
-                   linkCodes, storageBlocked, hasPendingStorageEvent>>
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   selectionLevels, savedLevels, storageBlocked, hasPendingStorageEvent>>
 
-SavedSelectionOnlyChangesOnUserEdit ==
-    [][(savedCodes' # savedCodes) => (IsExternalTabUpdate \/ IsClientStorageEdit)]_vars
+IsClientLevelEdit ==
+    /\ ~storageBlocked
+    /\ load = "Ready"
+    /\ selectionLevels' = savedLevels'
+    /\ selectionLevels' # selectionLevels
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   selectionCodes, savedCodes, storageBlocked, hasPendingStorageEvent>>
 
-ShareLinkNeverMutatesStorage ==
-    [][(home = "link" /\ savedCodes' # savedCodes) => IsExternalTabUpdate]_vars
+IsClientClearAll ==
+    /\ ~storageBlocked
+    /\ load = "Ready"
+    /\ selectionCodes # {}
+    /\ selectionCodes' = {}
+    /\ savedCodes' = {}
+    /\ selectionLevels' = {}
+    /\ savedLevels' = {}
+    /\ UNCHANGED <<load, requestId, responseEligibleRequestIds, datasetReqId,
+                   storageBlocked, hasPendingStorageEvent>>
+
+SavedCodesOnlyChangesOnSubjectOrClear ==
+    [][(savedCodes' # savedCodes) =>
+        (IsExternalTabUpdate \/ IsClientSubjectEdit \/ IsClientClearAll)]_vars
+
+SavedLevelsOnlyChangesOnLevelOrClear ==
+    [][(savedLevels' # savedLevels) =>
+        (IsExternalTabUpdate \/ IsClientLevelEdit \/ IsClientClearAll)]_vars
 
 LateOrFailedResponseNeverClobbersReady ==
     [][(load = "Ready") => (load' = "Ready" /\ datasetReqId' = datasetReqId)]_vars
 
-OtherTabSyncRespectsHome ==
-    [][
-        (hasPendingStorageEvent /\ ~hasPendingStorageEvent') =>
-            IF home = "storage"
-            THEN selectionCodes' = savedCodes
-            ELSE selectionCodes' = selectionCodes
+StorageFailurePreservesInMemorySelection ==
+    [][storageBlocked =>
+        /\ UNCHANGED <<savedCodes, savedLevels>>
+        /\ IF load = "Ready"
+           THEN \/ UNCHANGED <<selectionCodes, selectionLevels>>
+                \/ (\E c \in DatasetCodes :
+                       /\ selectionCodes' = IF c \in selectionCodes
+                                            THEN selectionCodes \ {c}
+                                            ELSE selectionCodes \cup {c}
+                       /\ UNCHANGED selectionLevels)
+                \/ (\E l \in DatasetLevels :
+                       /\ selectionLevels' = IF l \in selectionLevels
+                                             THEN selectionLevels \ {l}
+                                             ELSE selectionLevels \cup {l}
+                       /\ UNCHANGED selectionCodes)
+                \/ (selectionLevels # {} /\ selectionLevels' = {} /\ UNCHANGED selectionCodes)
+                \/ (selectionCodes # {} /\ selectionCodes' = {} /\ selectionLevels' = {})
+           ELSE UNCHANGED <<selectionCodes, selectionLevels>>
     ]_vars
 
 =============================================================================

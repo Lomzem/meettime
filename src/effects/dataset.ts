@@ -14,8 +14,8 @@ export type DatasetLoadError = DatasetFetchError | ScheduleValidationError;
 
 function scheduleUrl(baseUrl: string): string {
 	const trimmed = baseUrl.trim();
-	if (!trimmed || trimmed === '/') return '/schedule.json';
-	return trimmed.endsWith('/') ? `${trimmed}schedule.json` : `${trimmed}/schedule.json`;
+	if (!trimmed || trimmed === '/') return '/schedule.json?v=2';
+	return trimmed.endsWith('/') ? `${trimmed}schedule.json?v=2` : `${trimmed}/schedule.json?v=2`;
 }
 
 export function fetchSchedule(

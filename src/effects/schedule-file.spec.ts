@@ -20,6 +20,7 @@ const validDataset = Effect.runSync(
 				class_nbr: 1,
 				subject: 'CSCI',
 				subject_descr: 'Computer Science',
+				catalog_nbr: '111',
 				instruction_mode: 'P',
 				enrollment_total: 30,
 				meetings: [

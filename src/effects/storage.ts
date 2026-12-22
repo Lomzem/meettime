@@ -1,7 +1,9 @@
 import { Data, Effect, Schema } from 'effect';
 import type { TimeFormat } from '../domain/heatmap';
+import { COURSE_LEVELS, CourseLevelSchema, type CourseLevel } from '../domain/schedule';
 
 export const SELECTED_SUBJECTS_KEY = 'meettime-selected-subjects';
+export const SELECTED_LEVELS_KEY = 'meettime-selected-levels';
 export const TIME_FORMAT_KEY = 'meettime-time-format';
 export const ANIMATIONS_KEY = 'meettime-animations';
 export const WEEKENDS_KEY = 'meettime-weekends';
@@ -26,12 +28,8 @@ export class StorageError extends Data.TaggedError('StorageError')<{
 	readonly cause?: unknown;
 }> {}
 
-export class ClipboardError extends Data.TaggedError('ClipboardError')<{
-	readonly message: string;
-	readonly cause?: unknown;
-}> {}
-
 const SelectedCodesSchema = Schema.Array(Schema.String);
+const SelectedLevelsSchema = Schema.Array(CourseLevelSchema);
 const TimeFormatSchema = Schema.Literals(['12h', '24h']);
 const ToggleSettingSchema = Schema.Literals(['on', 'off']);
 const ThemeModeSchema = Schema.Literals(['system', 'light', 'dark']);
@@ -92,6 +90,35 @@ export function writeStoredSelectedCodes(
 	return setStorageItem(SELECTED_SUBJECTS_KEY, JSON.stringify(codes), storage);
 }
 
+export function decodeSelectedLevelsJson(
+	raw: string | null
+): Effect.Effect<readonly CourseLevel[]> {
+	if (raw === null) return Effect.succeed([]);
+	return Effect.gen(function* () {
+		const parsed = yield* Effect.try({
+			try: () => JSON.parse(raw) as unknown,
+			catch: (cause) => toStorageError('parse selected levels', cause)
+		});
+		const levels = yield* Schema.decodeUnknownEffect(SelectedLevelsSchema)(parsed);
+		const levelSet = new Set(levels);
+		return COURSE_LEVELS.filter((level) => levelSet.has(level));
+	}).pipe(Effect.catch(() => Effect.succeed([] as readonly CourseLevel[])));
+}
+
+export function readStoredSelectedLevels(storage?: Storage): Effect.Effect<readonly CourseLevel[]> {
+	return getStorageItem(SELECTED_LEVELS_KEY, storage).pipe(
+		Effect.flatMap(decodeSelectedLevelsJson),
+		Effect.catch(() => Effect.succeed([] as readonly CourseLevel[]))
+	);
+}
+
+export function writeStoredSelectedLevels(
+	levels: readonly CourseLevel[],
+	storage?: Storage
+): Effect.Effect<void, StorageError> {
+	return setStorageItem(SELECTED_LEVELS_KEY, JSON.stringify(levels), storage);
+}
+
 export function readPreferences(storage?: Storage): Effect.Effect<Preferences> {
 	return Effect.gen(function* () {
 		const rawTimeFormat = yield* getStorageItem(TIME_FORMAT_KEY, storage).pipe(
@@ -145,49 +172,4 @@ export function writeThemeMode(
 	storage?: Storage
 ): Effect.Effect<void, StorageError> {
 	return setStorageItem(THEME_KEY, mode, storage);
-}
-
-export function readUrlSelectedCodes(search: string): readonly string[] | null {
-	const raw = new URLSearchParams(search).get('s');
-	if (raw === null) return null;
-	return [
-		...new Set(
-			raw
-				.split(',')
-				.map((code) => code.trim().toUpperCase())
-				.filter((code) => code.length > 0)
-		)
-	];
-}
-
-export function buildShareUrl(href: string, codes: readonly string[]): string {
-	const url = new URL(href);
-	if (codes.length > 0) {
-		url.searchParams.set('s', codes.join(','));
-	} else {
-		url.searchParams.delete('s');
-	}
-	return url.toString();
-}
-
-export function syncSelectionUrl(codes: readonly string[]): Effect.Effect<void, StorageError> {
-	return Effect.try({
-		try: () => {
-			const url = new URL(buildShareUrl(window.location.href, codes));
-			const relative = `${url.pathname}${url.search}${url.hash}`;
-			window.history.replaceState(null, '', relative);
-		},
-		catch: (cause) => toStorageError('sync URL', cause)
-	});
-}
-
-export function copyTextToClipboard(text: string): Effect.Effect<void, ClipboardError> {
-	return Effect.tryPromise({
-		try: () => navigator.clipboard.writeText(text),
-		catch: (cause) =>
-			new ClipboardError({
-				message: cause instanceof Error ? cause.message : 'Clipboard write failed',
-				cause
-			})
-	});
 }

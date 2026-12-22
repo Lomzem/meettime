@@ -1,10 +1,6 @@
-import type { ScheduleDataset } from './schedule';
+import { COURSE_LEVELS, type CourseLevel, type ScheduleDataset } from './schedule';
 
-export type Overlay = 'none' | 'picker' | 'settings' | 'help';
-
-export type Selection =
-	| { readonly home: 'storage'; readonly codes: readonly string[] }
-	| { readonly home: 'link'; readonly codes: readonly string[] };
+export type Overlay = 'none' | 'picker' | 'settings';
 
 export type LoadState =
 	| { readonly _tag: 'Loading'; readonly requestId: number }
@@ -13,14 +9,15 @@ export type LoadState =
 
 export interface AppState {
 	readonly load: LoadState;
-	readonly selection: Selection;
+	readonly selectedCodes: readonly string[];
+	readonly selectedLevels: readonly CourseLevel[];
 	readonly overlay: Overlay;
 	readonly nextRequestId: number;
 }
 
 export type AppEffect =
-	| { readonly _tag: 'PersistSelection'; readonly codes: readonly string[] }
-	| { readonly _tag: 'SyncSelectionUrl'; readonly codes: readonly string[] };
+	| { readonly _tag: 'PersistSelectedCodes'; readonly codes: readonly string[] }
+	| { readonly _tag: 'PersistSelectedLevels'; readonly levels: readonly CourseLevel[] };
 
 export interface TransitionResult {
 	readonly state: AppState;
@@ -28,29 +25,24 @@ export interface TransitionResult {
 }
 
 export interface InitialAppInput {
-	readonly urlCodes: readonly string[] | null;
 	readonly storedCodes: readonly string[];
+	readonly storedLevels: readonly CourseLevel[];
 }
 
 function dedupeCodes(codes: readonly string[]): readonly string[] {
 	return [...new Set(codes.filter((code) => code.length > 0))];
 }
 
-function selectionEffect(selection: Selection): AppEffect {
-	return selection.home === 'storage'
-		? { _tag: 'PersistSelection', codes: selection.codes }
-		: { _tag: 'SyncSelectionUrl', codes: selection.codes };
+function canonicalizeLevels(levels: readonly CourseLevel[]): readonly CourseLevel[] {
+	const set = new Set(levels);
+	return COURSE_LEVELS.filter((level) => set.has(level));
 }
 
 export function createInitialState(input: InitialAppInput): TransitionResult {
-	const selection: Selection =
-		input.urlCodes !== null && input.urlCodes.length > 0
-			? { home: 'link', codes: dedupeCodes(input.urlCodes) }
-			: { home: 'storage', codes: dedupeCodes(input.storedCodes) };
-
 	const state: AppState = {
 		load: { _tag: 'Loading', requestId: 1 },
-		selection,
+		selectedCodes: dedupeCodes(input.storedCodes),
+		selectedLevels: canonicalizeLevels(input.storedLevels),
 		overlay: 'none',
 		nextRequestId: 2
 	};
@@ -62,11 +54,11 @@ export function createInitialState(input: InitialAppInput): TransitionResult {
 }
 
 export function visibleSelectedCodes(
-	state: Pick<AppState, 'load' | 'selection'>
+	state: Pick<AppState, 'load' | 'selectedCodes'>
 ): readonly string[] {
 	if (state.load._tag !== 'Ready') return [];
 	const validCodes = new Set(state.load.dataset.subjects.map(({ code }) => code));
-	return state.selection.codes.filter((code) => validCodes.has(code));
+	return state.selectedCodes.filter((code) => validCodes.has(code));
 }
 
 export function loadSucceeded(
@@ -112,15 +104,38 @@ export function toggleSubject(state: AppState, code: string): TransitionResult {
 	if (state.load._tag !== 'Ready') {
 		return { state, effects: [] };
 	}
-	const exists = state.selection.codes.includes(code);
-	const codes = exists
-		? state.selection.codes.filter((selected) => selected !== code)
-		: [...state.selection.codes, code];
-	const selection: Selection =
-		state.selection.home === 'storage' ? { home: 'storage', codes } : { home: 'link', codes };
+	const exists = state.selectedCodes.includes(code);
+	const selectedCodes = exists
+		? state.selectedCodes.filter((selected) => selected !== code)
+		: [...state.selectedCodes, code];
 	return {
-		state: { ...state, selection },
-		effects: [selectionEffect(selection)]
+		state: { ...state, selectedCodes },
+		effects: [{ _tag: 'PersistSelectedCodes', codes: selectedCodes }]
+	};
+}
+
+export function toggleLevel(state: AppState, level: CourseLevel): TransitionResult {
+	if (state.load._tag !== 'Ready') {
+		return { state, effects: [] };
+	}
+	const exists = state.selectedLevels.includes(level);
+	const nextLevels = exists
+		? state.selectedLevels.filter((selected) => selected !== level)
+		: [...state.selectedLevels, level];
+	const selectedLevels = canonicalizeLevels(nextLevels);
+	return {
+		state: { ...state, selectedLevels },
+		effects: [{ _tag: 'PersistSelectedLevels', levels: selectedLevels }]
+	};
+}
+
+export function clearLevels(state: AppState): TransitionResult {
+	if (state.load._tag !== 'Ready' || state.selectedLevels.length === 0) {
+		return { state, effects: [] };
+	}
+	return {
+		state: { ...state, selectedLevels: [] },
+		effects: [{ _tag: 'PersistSelectedLevels', levels: [] }]
 	};
 }
 
@@ -128,28 +143,26 @@ export function clearSubjects(state: AppState): TransitionResult {
 	if (state.load._tag !== 'Ready') {
 		return { state, effects: [] };
 	}
-	const selection: Selection =
-		state.selection.home === 'storage'
-			? { home: 'storage', codes: [] }
-			: { home: 'link', codes: [] };
 	const overlay: Overlay = state.overlay === 'picker' ? 'none' : state.overlay;
 	return {
-		state: { ...state, selection, overlay },
-		effects: [selectionEffect(selection)]
+		state: { ...state, selectedCodes: [], selectedLevels: [], overlay },
+		effects: [
+			{ _tag: 'PersistSelectedCodes', codes: [] },
+			{ _tag: 'PersistSelectedLevels', levels: [] }
+		]
 	};
 }
 
 export function otherTabStorageUpdated(
 	state: AppState,
-	codes: readonly string[]
+	codes: readonly string[],
+	levels: readonly CourseLevel[]
 ): TransitionResult {
-	if (state.selection.home !== 'storage') {
-		return { state, effects: [] };
-	}
 	return {
 		state: {
 			...state,
-			selection: { home: 'storage', codes: dedupeCodes(codes) }
+			selectedCodes: dedupeCodes(codes),
+			selectedLevels: canonicalizeLevels(levels)
 		},
 		effects: []
 	};

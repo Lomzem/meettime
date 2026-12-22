@@ -13,6 +13,25 @@ export const DAYS = [
 
 export type Day = (typeof DAYS)[number];
 
+export const COURSE_LEVELS = ['<100', '100', '200', '300', '400', '500', '600', 'other'] as const;
+
+export type CourseLevel = (typeof COURSE_LEVELS)[number];
+
+export const COURSE_LEVEL_LABELS: Record<CourseLevel, string> = {
+	'<100': '<100',
+	'100': '100s',
+	'200': '200s',
+	'300': '300s',
+	'400': '400s',
+	'500': '500s',
+	'600': '600s',
+	other: 'Other'
+};
+
+export const CourseLevelSchema = Schema.Literals(COURSE_LEVELS);
+
+const COURSE_LEVEL_SET: ReadonlySet<string> = new Set(COURSE_LEVELS);
+
 export const INSTRUCTION_MODES = {
 	P: 'include',
 	H: 'include',
@@ -29,6 +48,8 @@ export const INSTRUCTION_MODES = {
 export type InstructionMode = keyof typeof INSTRUCTION_MODES;
 export type InstructionModeDisposition = (typeof INSTRUCTION_MODES)[InstructionMode];
 
+const MatrixSchema = Schema.Array(Schema.Array(Schema.Int));
+
 export const TermSchema = Schema.Struct({
 	code: Schema.String,
 	label: Schema.String
@@ -37,11 +58,11 @@ export const TermSchema = Schema.Struct({
 export const SubjectScheduleSchema = Schema.Struct({
 	code: Schema.String,
 	label: Schema.String,
-	values: Schema.Array(Schema.Array(Schema.Int))
+	levels: Schema.Record(CourseLevelSchema, Schema.optionalKey(MatrixSchema))
 });
 
 export const ScheduleDatasetSchema = Schema.Struct({
-	schemaVersion: Schema.Literal(1),
+	schemaVersion: Schema.Literal(2),
 	generatedAt: Schema.String,
 	asOfDate: Schema.String,
 	term: TermSchema,
@@ -66,6 +87,7 @@ export interface SourceClass {
 	readonly class_nbr: number;
 	readonly subject: string;
 	readonly subject_descr: string;
+	readonly catalog_nbr: string;
 	readonly instruction_mode: string;
 	readonly enrollment_total: number;
 	readonly meetings: ReadonlyArray<SourceMeeting>;
@@ -101,6 +123,7 @@ interface DatedMeeting {
 	readonly classNbr: number;
 	readonly subject: string;
 	readonly label: string;
+	readonly level: CourseLevel;
 	readonly day: Day;
 	readonly start: number;
 	readonly end: number;
@@ -121,6 +144,24 @@ const DAY_TOKENS: ReadonlyArray<readonly [string, Day]> = [
 const BUCKET_MINUTES = 30;
 const DISPLAY_START_MINUTES = 7 * 60;
 const DISPLAY_END_MINUTES = 19 * 60;
+
+export function parseCourseLevel(
+	catalogNbr: string,
+	classNbr: number
+): Effect.Effect<CourseLevel, ScheduleAggregationError> {
+	const trimmed = catalogNbr.trim();
+	if (trimmed.length === 0) {
+		return Effect.fail(
+			new ScheduleAggregationError({ message: `Invalid catalog number for class ${classNbr}` })
+		);
+	}
+	const match = /^(\d+)/.exec(trimmed);
+	if (!match) return Effect.succeed('other');
+	const num = Number(match[1]);
+	if (num < 100) return Effect.succeed('<100');
+	if (num >= 700) return Effect.succeed('other');
+	return Effect.succeed(COURSE_LEVELS[Math.floor(num / 100)]);
+}
 
 function isValidIsoDate(value: string): boolean {
 	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -221,7 +262,8 @@ function deduplicateClasses(
 
 function parseClassMeeting(
 	item: SourceClass,
-	meeting: SourceMeeting
+	meeting: SourceMeeting,
+	level: CourseLevel
 ): Effect.Effect<readonly DatedMeeting[], ScheduleAggregationError> {
 	return Effect.gen(function* () {
 		const noStart = meeting.start_time === '';
@@ -269,6 +311,7 @@ function parseClassMeeting(
 			classNbr: item.class_nbr,
 			subject,
 			label,
+			level,
 			day,
 			start,
 			end,
@@ -304,9 +347,11 @@ function collectClassMeetings(
 			);
 		}
 
+		const level = yield* parseCourseLevel(item.catalog_nbr, item.class_nbr);
+
 		const collected: DatedMeeting[] = [];
 		for (const meeting of item.meetings) {
-			const parsed = yield* parseClassMeeting(item, meeting);
+			const parsed = yield* parseClassMeeting(item, meeting, level);
 			collected.push(...parsed);
 		}
 		return collected;
@@ -354,12 +399,38 @@ function addMeetingToBuckets(
 	}
 }
 
+function addMeetingToLevelMap(
+	levelMap: Map<CourseLevel, number[][]>,
+	meeting: DatedMeeting,
+	bucketStarts: readonly number[]
+): void {
+	if (meeting.enrollment === 0) return;
+	let matrix = levelMap.get(meeting.level);
+	if (!matrix) {
+		matrix = DAYS.map(() => bucketStarts.map(() => 0));
+		levelMap.set(meeting.level, matrix);
+	}
+	const dayIndex = DAYS.indexOf(meeting.day);
+	addMeetingToBuckets(matrix[dayIndex], bucketStarts, meeting);
+}
+
+function serializeLevelMap(
+	levelMap: ReadonlyMap<CourseLevel, number[][]>
+): SubjectSchedule['levels'] {
+	const levels: Partial<Record<CourseLevel, readonly (readonly number[])[]>> = {};
+	for (const level of COURSE_LEVELS) {
+		const matrix = levelMap.get(level);
+		if (matrix) levels[level] = matrix;
+	}
+	return levels;
+}
+
 function buildSubjects(
 	activeMeetings: ReadonlyArray<DatedMeeting>,
 	bucketStarts: readonly number[]
 ): Effect.Effect<readonly SubjectSchedule[], ScheduleAggregationError> {
 	const subjectLabels = new Map<string, string>();
-	const subjectValues = new Map<string, number[][]>();
+	const subjectLevels = new Map<string, Map<CourseLevel, number[][]>>();
 
 	for (const meeting of activeMeetings) {
 		const existingLabel = subjectLabels.get(meeting.subject);
@@ -369,17 +440,20 @@ function buildSubjects(
 			);
 		}
 		subjectLabels.set(meeting.subject, meeting.label);
-		let values = subjectValues.get(meeting.subject);
-		if (!values) {
-			values = DAYS.map(() => bucketStarts.map(() => 0));
-			subjectValues.set(meeting.subject, values);
+		let levelMap = subjectLevels.get(meeting.subject);
+		if (!levelMap) {
+			levelMap = new Map();
+			subjectLevels.set(meeting.subject, levelMap);
 		}
-		const dayIndex = DAYS.indexOf(meeting.day);
-		addMeetingToBuckets(values[dayIndex], bucketStarts, meeting);
+		addMeetingToLevelMap(levelMap, meeting, bucketStarts);
 	}
 
-	const subjects = [...subjectValues.entries()]
-		.map(([code, values]) => ({ code, label: subjectLabels.get(code)!, values }))
+	const subjects = [...subjectLevels.entries()]
+		.map(([code, levelMap]) => ({
+			code,
+			label: subjectLabels.get(code)!,
+			levels: serializeLevelMap(levelMap)
+		}))
 		.sort((left, right) => left.label.localeCompare(right.label));
 	return Effect.succeed(subjects);
 }
@@ -442,7 +516,7 @@ export function aggregateSchedule(
 		const subjects = yield* buildSubjects(activeMeetings, bucketStarts);
 
 		const dataset: ScheduleDataset = {
-			schemaVersion: 1,
+			schemaVersion: 2,
 			generatedAt: options.generatedAt,
 			asOfDate: chosenAsOfDate,
 			term: options.term,
@@ -485,32 +559,87 @@ function validateTimes(times: readonly string[]): Effect.Effect<void, ScheduleVa
 	return Effect.void;
 }
 
-function validateSubjectMatrix(
-	subject: SubjectSchedule,
-	dayCount: number,
-	timeCount: number
+function checkRawSubjectLevelKeys(
+	rawSubject: unknown
 ): Effect.Effect<void, ScheduleValidationError> {
-	if (subject.values.length !== dayCount) {
-		return Effect.fail(
-			new ScheduleValidationError({ message: `Invalid day matrix for ${subject.code}` })
-		);
+	if (typeof rawSubject !== 'object' || rawSubject === null || !('levels' in rawSubject)) {
+		return Effect.void;
 	}
-	for (const row of subject.values) {
-		const invalidRow =
-			row.length !== timeCount || row.some((value) => !Number.isInteger(value) || value < 0);
-		if (invalidRow) {
+	const rawLevels = rawSubject.levels;
+	if (typeof rawLevels !== 'object' || rawLevels === null || Array.isArray(rawLevels)) {
+		return Effect.void;
+	}
+	for (const key of Object.keys(rawLevels)) {
+		if (!COURSE_LEVEL_SET.has(key)) {
 			return Effect.fail(
-				new ScheduleValidationError({ message: `Invalid values for ${subject.code}` })
+				new ScheduleValidationError({ message: `Unknown course level key: ${key}` })
 			);
 		}
 	}
 	return Effect.void;
 }
 
+function rejectUnknownLevelKeys(input: unknown): Effect.Effect<void, ScheduleValidationError> {
+	if (
+		typeof input !== 'object' ||
+		input === null ||
+		!('subjects' in input) ||
+		!Array.isArray(input.subjects)
+	) {
+		return Effect.void;
+	}
+	const rawSubjects: readonly unknown[] = input.subjects;
+	return Effect.gen(function* () {
+		for (const rawSubject of rawSubjects) {
+			yield* checkRawSubjectLevelKeys(rawSubject);
+		}
+	});
+}
+
+function validateMatrix(
+	code: string,
+	level: CourseLevel,
+	matrix: ReadonlyArray<ReadonlyArray<number>>,
+	dayCount: number,
+	timeCount: number
+): Effect.Effect<void, ScheduleValidationError> {
+	if (matrix.length !== dayCount) {
+		return Effect.fail(
+			new ScheduleValidationError({ message: `Invalid day matrix for ${code} (${level})` })
+		);
+	}
+	for (const row of matrix) {
+		const invalidRow =
+			row.length !== timeCount || row.some((value) => !Number.isInteger(value) || value < 0);
+		if (invalidRow) {
+			return Effect.fail(
+				new ScheduleValidationError({ message: `Invalid values for ${code} (${level})` })
+			);
+		}
+	}
+	return Effect.void;
+}
+
+function validateSubjectLevels(
+	subject: SubjectSchedule,
+	dayCount: number,
+	timeCount: number
+): Effect.Effect<void, ScheduleValidationError> {
+	return Effect.gen(function* () {
+		for (const level of COURSE_LEVELS) {
+			const matrix = subject.levels[level];
+			if (matrix === undefined) continue;
+			yield* validateMatrix(subject.code, level, matrix, dayCount, timeCount);
+		}
+	});
+}
+
 export function validateDataset(
 	input: unknown
 ): Effect.Effect<ScheduleDataset, ScheduleValidationError> {
 	return Effect.gen(function* () {
+		yield* rejectUnknownLevelKeys(input);
+
 		const dataset = yield* Schema.decodeUnknownEffect(ScheduleDatasetSchema)(input).pipe(
 			Effect.mapError(
 				(cause) =>
@@ -565,21 +694,50 @@ export function validateDataset(
 				);
 			}
 			subjectCodes.add(subject.code);
-			yield* validateSubjectMatrix(subject, dataset.days.length, dataset.times.length);
+			yield* validateSubjectLevels(subject, dataset.days.length, dataset.times.length);
 		}
 
 		return dataset;
 	});
 }
 
+function collectSubjectMatrices(
+	subject: SubjectSchedule,
+	levels: readonly CourseLevel[]
+): ReadonlyArray<ReadonlyArray<ReadonlyArray<number>>> {
+	const matrices: Array<ReadonlyArray<ReadonlyArray<number>>> = [];
+	for (const level of levels) {
+		const matrix = subject.levels[level];
+		if (matrix) matrices.push(matrix);
+	}
+	return matrices;
+}
+
 export function sumSelectedSubjects(
 	dataset: ScheduleDataset,
-	selectedCodes: ReadonlySet<string>
+	selectedCodes: ReadonlySet<string>,
+	selectedLevels?: ReadonlySet<CourseLevel>
 ): number[][] {
-	const selected = dataset.subjects.filter(({ code }) => selectedCodes.has(code));
+	const activeLevels =
+		selectedLevels && selectedLevels.size > 0
+			? COURSE_LEVELS.filter((level) => selectedLevels.has(level))
+			: COURSE_LEVELS;
+	const matrices = dataset.subjects
+		.filter(({ code }) => selectedCodes.has(code))
+		.flatMap((subject) => collectSubjectMatrices(subject, activeLevels));
 	return dataset.days.map((_, dayIndex) =>
 		dataset.times.map((_, timeIndex) =>
-			selected.reduce((sum, subject) => sum + subject.values[dayIndex][timeIndex], 0)
+			matrices.reduce((sum, matrix) => sum + matrix[dayIndex][timeIndex], 0)
 		)
+	);
+}
+
+export function availableLevelsForSubjects(
+	dataset: ScheduleDataset,
+	selectedCodes: ReadonlySet<string>
+): CourseLevel[] {
+	const selectedSubjects = dataset.subjects.filter(({ code }) => selectedCodes.has(code));
+	return COURSE_LEVELS.filter((level) =>
+		selectedSubjects.some((subject) => subject.levels[level] !== undefined)
 	);
 }

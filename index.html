@@ -7,7 +7,7 @@
 		<meta name="description" content="Find meeting times at Chico State." />
 		<title>Chico State Meettime</title>
 		<link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
-		<link rel="preload" href="%BASE_URL%schedule.json" as="fetch" crossorigin="anonymous" />
+		<link rel="preload" href="%BASE_URL%schedule.json?v=2" as="fetch" crossorigin="anonymous" />
 		<script>
 			{
 				const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -33,44 +33,33 @@
 			<main
 				class="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-4 px-3 py-4 sm:px-6 sm:py-6"
 			>
-				<header class="flex items-start justify-between gap-3 border-b pb-3 md:items-center">
-					<div class="min-w-0 md:flex md:items-baseline md:gap-3">
-						<h1 class="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
-							Chico State <span class="text-primary">Meettime</span>
-						</h1>
-						<p aria-hidden="true" class="min-h-4 text-xs text-muted-foreground md:hidden">&nbsp;</p>
-					</div>
-					<div class="flex shrink-0 gap-2" aria-hidden="true">
-						<span
-							class="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-background shadow-xs dark:border-input dark:bg-input/30"
-						></span>
-						<span
-							class="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-background shadow-xs dark:border-input dark:bg-input/30"
-						></span>
-					</div>
+				<header class="flex items-center justify-between gap-3 border-b pb-3">
+					<h1 class="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+						Chico State <span class="text-primary">Meettime</span>
+					</h1>
+					<span
+						aria-hidden="true"
+						class="inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-border bg-background shadow-xs sm:size-9 dark:border-input dark:bg-input/30"
+					></span>
 				</header>
-				<section
-					aria-labelledby="subjects-label"
-					class="flex max-w-3xl flex-col gap-3 rounded-lg border bg-card p-3"
-				>
-					<div class="flex w-full flex-col gap-1.5">
-						<span id="subjects-label" class="text-sm font-medium">Subjects</span>
-						<button
-							type="button"
-							disabled
-							aria-labelledby="subjects-label"
-							class="inline-flex h-9 w-full shrink-0 items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2.5 text-sm font-normal whitespace-nowrap opacity-50 shadow-xs dark:border-input dark:bg-input/30"
-						>
-							<span>Loading…</span>
-						</button>
-					</div>
+				<section class="flex flex-col gap-3 rounded-lg border bg-card p-3">
+					<button
+						type="button"
+						disabled
+						class="inline-flex h-9 w-full shrink-0 items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2.5 text-sm font-normal whitespace-nowrap opacity-50 shadow-xs dark:border-input dark:bg-input/30"
+					>
+						<span>Loading…</span>
+					</button>
 				</section>
-				<footer class="mt-auto border-t pt-3 text-center text-xs text-muted-foreground">
+				<footer
+					class="mt-auto flex items-center justify-between border-t pt-3 text-xs text-muted-foreground"
+				>
+					<span aria-hidden="true">&nbsp;</span>
 					<a
 						href="https://github.com/Lomzem/meettime"
-						class="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						class="relative inline-block rounded-sm py-0.5 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-current after:transition-transform after:duration-200 after:ease-out hover:text-foreground hover:after:scale-x-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					>
-						View source on GitHub
+						GitHub
 					</a>
 				</footer>
 			</main>

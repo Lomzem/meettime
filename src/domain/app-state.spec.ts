@@ -1,6 +1,7 @@
 import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
 import {
+	clearLevels,
 	clearSubjects,
 	closeOverlay,
 	createInitialState,
@@ -9,6 +10,7 @@ import {
 	openOverlay,
 	otherTabStorageUpdated,
 	retryLoad,
+	toggleLevel,
 	toggleSubject,
 	triggerPickerShortcut,
 	visibleSelectedCodes
@@ -22,6 +24,7 @@ const dataset: ScheduleDataset = Effect.runSync(
 				class_nbr: 1,
 				subject: 'CSCI',
 				subject_descr: 'Computer Science',
+				catalog_nbr: '111',
 				instruction_mode: 'P',
 				enrollment_total: 30,
 				meetings: [
@@ -38,6 +41,7 @@ const dataset: ScheduleDataset = Effect.runSync(
 				class_nbr: 2,
 				subject: 'MATH',
 				subject_descr: 'Mathematics',
+				catalog_nbr: '217',
 				instruction_mode: 'P',
 				enrollment_total: 20,
 				meetings: [
@@ -60,60 +64,82 @@ const dataset: ScheduleDataset = Effect.runSync(
 );
 
 describe('app-state machine', () => {
-	it('hydrates stored codes without writing storage or pruning unknown codes', () => {
+	it('hydrates stored codes and canonicalized levels without writing storage or pruning unknown codes', () => {
 		const initial = createInitialState({
-			urlCodes: null,
-			storedCodes: ['CSCI', 'UNKNOWN', 'CSCI']
+			storedCodes: ['CSCI', 'UNKNOWN', 'CSCI'],
+			storedLevels: ['400', '<100', '100', '400']
 		});
-		expect(initial.state.selection).toEqual({ home: 'storage', codes: ['CSCI', 'UNKNOWN'] });
+		expect(initial.state.selectedCodes).toEqual(['CSCI', 'UNKNOWN']);
+		expect(initial.state.selectedLevels).toEqual(['<100', '100', '400']);
 		expect(initial.effects).toEqual([]);
 
 		const loaded = loadSucceeded(initial.state, 1, dataset);
 		expect(loaded.effects).toEqual([]);
-		expect(loaded.state.selection.codes).toEqual(['CSCI', 'UNKNOWN']);
+		expect(loaded.state.selectedCodes).toEqual(['CSCI', 'UNKNOWN']);
 		expect(visibleSelectedCodes(loaded.state)).toEqual(['CSCI']);
 	});
 
-	it('keeps share link sessions isolated from localStorage', () => {
-		const initial = createInitialState({
-			urlCodes: ['MATH'],
-			storedCodes: ['CSCI']
-		});
-		expect(initial.state.selection).toEqual({ home: 'link', codes: ['MATH'] });
-
+	it('emits separate persistence effects for subject toggles and level edits', () => {
+		const initial = createInitialState({ storedCodes: [], storedLevels: [] });
 		const loaded = loadSucceeded(initial.state, 1, dataset);
-		const toggled = toggleSubject(loaded.state, 'CSCI');
-		expect(toggled.state.selection).toEqual({ home: 'link', codes: ['MATH', 'CSCI'] });
-		expect(toggled.effects).toEqual([{ _tag: 'SyncSelectionUrl', codes: ['MATH', 'CSCI'] }]);
 
-		const ignoredStorageEvent = otherTabStorageUpdated(toggled.state, ['CSCI']);
-		expect(ignoredStorageEvent.state.selection).toEqual({ home: 'link', codes: ['MATH', 'CSCI'] });
-		expect(ignoredStorageEvent.effects).toEqual([]);
+		const addedSubject = toggleSubject(loaded.state, 'CSCI');
+		expect(addedSubject.state.selectedCodes).toEqual(['CSCI']);
+		expect(addedSubject.state.selectedLevels).toEqual([]);
+		expect(addedSubject.effects).toEqual([{ _tag: 'PersistSelectedCodes', codes: ['CSCI'] }]);
 
-		const cleared = clearSubjects(toggled.state);
-		expect(cleared.state.selection).toEqual({ home: 'link', codes: [] });
-		expect(cleared.effects).toEqual([{ _tag: 'SyncSelectionUrl', codes: [] }]);
+		const firstLevel = toggleLevel(addedSubject.state, '200');
+		expect(firstLevel.state.selectedLevels).toEqual(['200']);
+		expect(firstLevel.effects).toEqual([{ _tag: 'PersistSelectedLevels', levels: ['200'] }]);
+
+		const secondLevel = toggleLevel(firstLevel.state, '<100');
+		expect(secondLevel.state.selectedLevels).toEqual(['<100', '200']);
+		expect(secondLevel.effects).toEqual([
+			{ _tag: 'PersistSelectedLevels', levels: ['<100', '200'] }
+		]);
+
+		const toggledSubjectAgain = toggleSubject(secondLevel.state, 'MATH');
+		expect(toggledSubjectAgain.state.selectedLevels).toEqual(['<100', '200']);
+		expect(toggledSubjectAgain.effects).toEqual([
+			{ _tag: 'PersistSelectedCodes', codes: ['CSCI', 'MATH'] }
+		]);
+
+		const allAvailableSelected = toggleLevel(toggledSubjectAgain.state, '100');
+		expect(allAvailableSelected.state.selectedLevels).toEqual(['<100', '100', '200']);
+		expect(allAvailableSelected.effects).toEqual([
+			{ _tag: 'PersistSelectedLevels', levels: ['<100', '100', '200'] }
+		]);
+
+		const clearedLevels = clearLevels(allAvailableSelected.state);
+		expect(clearedLevels.state.selectedLevels).toEqual([]);
+		expect(clearedLevels.effects).toEqual([{ _tag: 'PersistSelectedLevels', levels: [] }]);
+
+		const redundantClear = clearLevels(clearedLevels.state);
+		expect(redundantClear.effects).toEqual([]);
 	});
 
-	it('persists only on user edits in storage sessions and accepts second-tab updates', () => {
-		const initial = createInitialState({ urlCodes: null, storedCodes: [] });
+	it('resets both subjects and levels on clearSubjects and accepts cross-tab updates', () => {
+		const initial = createInitialState({ storedCodes: ['CSCI'], storedLevels: ['100'] });
 		const loaded = loadSucceeded(initial.state, 1, dataset);
 
-		const added = toggleSubject(loaded.state, 'CSCI');
-		expect(added.effects).toEqual([{ _tag: 'PersistSelection', codes: ['CSCI'] }]);
-
-		const fromOtherTab = otherTabStorageUpdated(added.state, ['MATH', 'CSCI']);
-		expect(fromOtherTab.state.selection).toEqual({ home: 'storage', codes: ['MATH', 'CSCI'] });
+		const fromOtherTab = otherTabStorageUpdated(loaded.state, ['MATH', 'CSCI'], ['300', '<100']);
+		expect(fromOtherTab.state.selectedCodes).toEqual(['MATH', 'CSCI']);
+		expect(fromOtherTab.state.selectedLevels).toEqual(['<100', '300']);
 		expect(fromOtherTab.effects).toEqual([]);
 
 		const opened = openOverlay(fromOtherTab.state, 'picker');
 		const cleared = clearSubjects(opened.state);
 		expect(cleared.state.overlay).toBe('none');
-		expect(cleared.effects).toEqual([{ _tag: 'PersistSelection', codes: [] }]);
+		expect(cleared.state.selectedCodes).toEqual([]);
+		expect(cleared.state.selectedLevels).toEqual([]);
+		expect(cleared.effects).toEqual([
+			{ _tag: 'PersistSelectedCodes', codes: [] },
+			{ _tag: 'PersistSelectedLevels', levels: [] }
+		]);
 	});
 
 	it('ignores stale and failed responses once a newer request or Ready exists', () => {
-		const initial = createInitialState({ urlCodes: null, storedCodes: [] });
+		const initial = createInitialState({ storedCodes: [], storedLevels: [] });
 		const failed = loadFailed(initial.state, 1, 'HTTP 503');
 		expect(failed.state.load).toEqual({ _tag: 'Failed', requestId: 1, error: 'HTTP 503' });
 
@@ -136,7 +162,7 @@ describe('app-state machine', () => {
 	});
 
 	it('enforces overlay exclusivity and blocks picker shortcut while a dialog is open', () => {
-		const initial = createInitialState({ urlCodes: null, storedCodes: [] });
+		const initial = createInitialState({ storedCodes: [], storedLevels: [] });
 		expect(triggerPickerShortcut(initial.state).state.overlay).toBe('none');
 
 		const ready = loadSucceeded(initial.state, 1, dataset).state;

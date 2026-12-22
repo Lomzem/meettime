@@ -20,6 +20,7 @@ const ClassSchema = Schema.Struct({
 	class_nbr: Schema.Int,
 	subject: Schema.String,
 	subject_descr: Schema.String,
+	catalog_nbr: Schema.String,
 	instruction_mode: Schema.String,
 	enrollment_total: Schema.Int,
 	meetings: Schema.Array(MeetingSchema)
