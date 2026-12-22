@@ -1,25 +1,16 @@
-## Project Rules
+- Explanatory text, prose, or copy are **banned** from the UI.
+- Subtitles and subheadings are **banned** from the UI.
+- You **must** structure the project to have one directory per feature.
+- You **must** structure the project to have **deep modules**.
 
-- Always use `bun`.
-- Reach for `effect` for typed errors, schema decoding, and IO boundaries. Use Context7 to find idiomatic Effect v4 patterns.
-- When changing client state, loading, storage, or share-link behavior (`src/domain/app-state.ts`, `src/App.tsx`, `src/effects/storage.ts`, `src/effects/dataset.ts`), use the project-local `verify-meettime` skill to keep the TLA+ model and code in sync.
+| Rule                                                                                                                      | Enforced by                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Keep SvelteKit feature directories, public `index.ts` facades, DAG boundaries, and zero React files/packages              | `bun run check:structure` (`scripts/verify-structure.ts`)                                     |
+| Use semantic design tokens and UI primitive variants instead of raw colors, arbitrary values, inline styles, or restyling | `bun run lint` (`eslint.config.mjs` + `@shadcn/lint`)                                         |
+| Use Effect-TS instead of `try`/`catch` or `throw` (including inside Svelte template handlers)                             | `bun run lint` & `bun run lint:rules` (`.oxlintrc.json`, `eslint.config.mjs`)                 |
+| Use Svelte 5 runes without `$effect` or legacy `$:` reactive statements                                                   | `svelte.config.js` (`runes: true`), `bun run check`, `bun run lint`, `bun run lint:rules`     |
+| Preserve `CLS === 0` across viewports, delayed fonts/data, and level toggles                                              | `bun run test:e2e` (`tests/page.e2e.ts`) & `bun run test:bombadil` (`tests/bombadil.spec.ts`) |
+| Keep client load, dual-key storage, and cross-tab sync transitions sound                                                  | `bun run verify:tla` (`specs/MeettimeClient.tla`)                                             |
+| Keep `specs/MeettimeClient.tla` synchronized with covered client state files                                              | `bun run verify:tla-sync` (`scripts/verify-tla-sync.ts`)                                      |
 
-## UI Rules
-
-- Always reach for official `shadcn` (`--base ui-sdk`) primitives before implementing UI manually.
-
-## UI Workflow
-
-To verify correctness of UI use this subagent workflow:
-
-- One agent (implementation agent) implements UI code changes
-- Another agent (review agent) reviews the UI with screenshots and Playwright
-- The review agent either approves or disapproves with feedback
-- If disapprove, send review to implementation agent
-- Keep looping until review agent approves
-
-Only use this workflow when the user explicitly requests it.
-
-## Writing Tests
-
-Avoid writing **change-detector tests**. Test observable behavior, contracts, and invariants rather than internal call order or copied implementation details.
+Use `bun` for all scripts, build UI on `$lib/components/ui` wrappers over `@ui-sdk/svelte`, and run the `verify-meettime` skill before or after changing `src/lib/features/session/*`, `src/lib/features/schedule/dataset.ts`, or `src/routes/+page.svelte`.

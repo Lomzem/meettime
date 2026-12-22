@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Data, Effect, Exit } from 'effect';
-import { validateDataset } from '../src/domain/schedule';
+import { validateDataset } from '../src/lib/features/schedule/schedule-file';
 
 class ValidateScheduleFileError extends Data.TaggedError('ValidateScheduleFileError')<{
 	readonly message: string;

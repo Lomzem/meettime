@@ -1,19 +1,71 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const SELECTED_SUBJECTS_KEY = 'meettime-selected-subjects';
+const SELECTED_LEVELS_KEY = 'meettime-selected-levels';
+
+function subjectTrigger(page: Page) {
+	return page.getByRole('button', { name: /^Subjects(?:\s+\d+)?$/ });
+}
+
+function levelGroup(page: Page) {
+	return page.getByRole('group', { name: 'Course level' });
+}
+
+function heatmapRegion(page: Page) {
+	return page.getByRole('region', { name: 'Enrollment by day and time' });
+}
 
 async function ready(page: Page) {
-	const trigger = page.getByRole('button', { name: 'Subjects', exact: true });
+	const trigger = subjectTrigger(page);
 	await expect(trigger).toBeVisible();
 	await expect(trigger).toBeEnabled();
 }
 
+async function selectSubjects(page: Page, labels: readonly string[]) {
+	await subjectTrigger(page).click();
+	const options = page.getByRole('option');
+	await expect(options.first()).toBeVisible();
+	for (const label of labels) {
+		await page.getByRole('option', { name: label }).click();
+	}
+	await page.keyboard.press('Escape');
+}
+
 async function selectFirstSubject(page: Page) {
-	await page.getByRole('button', { name: 'Subjects', exact: true }).click();
+	await subjectTrigger(page).click();
 	const firstOption = page.getByRole('option').first();
 	await expect(firstOption).toBeVisible();
 	await firstOption.click();
 	await page.keyboard.press('Escape');
+}
+
+async function seedStorage(
+	page: Page,
+	values: { readonly codes?: readonly string[]; readonly levels?: readonly string[] }
+) {
+	await page.evaluate(
+		({ subjectsKey, levelsKey, codes, levels }) => {
+			if (codes !== undefined) {
+				localStorage.setItem(subjectsKey, JSON.stringify(codes));
+			}
+			if (levels !== undefined) {
+				localStorage.setItem(levelsKey, JSON.stringify(levels));
+			}
+		},
+		{
+			subjectsKey: SELECTED_SUBJECTS_KEY,
+			levelsKey: SELECTED_LEVELS_KEY,
+			codes: values.codes,
+			levels: values.levels
+		}
+	);
+}
+
+async function cellValue(page: Page, day: string, time: string): Promise<string> {
+	const cell = page.locator('tbody td').filter({ hasText: `${day} at ${time}:` });
+	await expect(cell).toHaveCount(1);
+	const raw = (await cell.textContent()) ?? '';
+	return raw.replace(`${day} at ${time}:`, '').trim();
 }
 
 async function pageWidths(page: Page) {
@@ -33,7 +85,6 @@ interface RecordedLayoutShift {
 interface LayoutShiftWindow extends Window {
 	__cls: number;
 	__unexpectedShifts: RecordedLayoutShift[];
-	__clipboardShouldFail: boolean;
 }
 
 interface LayoutShiftEntry extends PerformanceEntry {
@@ -46,11 +97,18 @@ async function readLayoutMetrics(page: Page) {
 	return page.evaluate(() => {
 		const rectOf = (selector: string) => {
 			const rect = document.querySelector(selector)?.getBoundingClientRect();
-			return rect ? { top: rect.top, height: rect.height } : null;
+			return rect
+				? {
+						left: Math.round(rect.left),
+						top: Math.round(rect.top),
+						width: Math.round(rect.width),
+						height: Math.round(rect.height)
+					}
+				: null;
 		};
 		return {
 			header: rectOf('header'),
-			subjects: rectOf('section[aria-labelledby="subjects-label"]'),
+			controls: rectOf('main > section:first-of-type'),
 			footer: rectOf('footer')
 		};
 	});
@@ -61,7 +119,6 @@ async function installClsObserver(page: Page) {
 		const win = window as unknown as LayoutShiftWindow;
 		win.__cls = 0;
 		win.__unexpectedShifts = [];
-		win.__clipboardShouldFail = false;
 
 		const describeNode = (node: Element | null | undefined) => {
 			if (!node) return '(null)';
@@ -80,17 +137,6 @@ async function installClsObserver(page: Page) {
 				});
 			}
 		}).observe({ type: 'layout-shift', buffered: true });
-
-		Object.defineProperty(navigator, 'clipboard', {
-			configurable: true,
-			value: {
-				writeText: async () => {
-					if (win.__clipboardShouldFail) {
-						throw new Error('Clipboard denied');
-					}
-				}
-			}
-		});
 	});
 }
 
@@ -101,8 +147,8 @@ async function readClsReport(page: Page) {
 	});
 }
 
-test.describe('initial document preload', () => {
-	test('initial load fetches schedule.json exactly once with zero preload warnings', async ({
+test.describe('initial document preload and CLS', () => {
+	test('initial load fetches schedule.json?v=2 exactly once with zero preload warnings', async ({
 		page
 	}) => {
 		const scheduleRequests: string[] = [];
@@ -122,6 +168,7 @@ test.describe('initial document preload', () => {
 		await ready(page);
 		await page.waitForTimeout(200);
 		expect(scheduleRequests).toHaveLength(1);
+		expect(scheduleRequests[0]).toContain('schedule.json?v=2');
 		expect(preloadWarnings).toEqual([]);
 	});
 
@@ -150,15 +197,23 @@ test.describe('initial document preload', () => {
 		{ width: 390, height: 844, label: 'mobile 390x844' }
 	]) {
 		test(`zero unexpected layout shift across load and interactions (${viewport.label})`, async ({
-			page
+			browser
 		}) => {
-			await page.setViewportSize({ width: viewport.width, height: viewport.height });
+			const context = await browser.newContext({
+				viewport: { width: viewport.width, height: viewport.height }
+			});
+			const page = await context.newPage();
 			await installClsObserver(page);
 
-			await page.route('**/schedule.json', async (route) => {
+			let releaseSchedule!: () => void;
+			const scheduleGate = new Promise<void>((resolve) => {
+				releaseSchedule = resolve;
+			});
+
+			await page.route('**/schedule.json*', async (route) => {
 				const response = await route.fetch();
 				const payload = (await response.json()) as Record<string, unknown>;
-				await new Promise((resolve) => setTimeout(resolve, 200));
+				await scheduleGate;
 				await route.fulfill({
 					response,
 					json: {
@@ -169,106 +224,83 @@ test.describe('initial document preload', () => {
 				});
 			});
 
-			let releaseCommandMenu = () => {};
-			const commandMenuGate = new Promise<void>((resolve) => {
-				releaseCommandMenu = resolve;
-			});
-			await page.route('**/assets/SubjectCommandMenu-*.js', async (route) => {
-				await commandMenuGate;
-				await route.continue();
-			});
-
-			await page.goto('./');
-			const subjectTrigger = page.getByRole('button', { name: 'Subjects', exact: true });
-			await expect(subjectTrigger).toBeDisabled();
+			await page.goto('./', { waitUntil: 'domcontentloaded' });
+			const loadingButton = page.getByRole('button', { name: 'Loading…' });
+			await expect(loadingButton).toBeDisabled();
 			const loadingMetrics = await readLayoutMetrics(page);
 			expect(loadingMetrics.header).not.toBeNull();
-			expect(loadingMetrics.subjects).not.toBeNull();
+			expect(loadingMetrics.controls).not.toBeNull();
 			expect(loadingMetrics.footer).not.toBeNull();
 
+			releaseSchedule();
 			await ready(page);
 			await page.evaluate(() => document.fonts.ready);
-			await expect(page.locator('header')).toContainText('Spring 2027 · Updated Dec 21');
+			await expect(page.locator('footer')).toContainText('Spring 2027');
 
 			const readyMetrics = await readLayoutMetrics(page);
 			expect(readyMetrics).toEqual(loadingMetrics);
 			expect(await readClsReport(page)).toEqual({ cls: 0, shifts: [] });
 
-			await subjectTrigger.click();
-			const popover = page.locator('[data-slot="popover-content"]');
-			await expect(popover).toContainText('Loading…');
-			await popover.evaluate((element) =>
-				Promise.all(element.getAnimations().map((animation) => animation.finished))
-			);
-			const fallbackHeight = (await popover.boundingBox())?.height;
-			expect(fallbackHeight).toBeDefined();
-
-			releaseCommandMenu();
+			await subjectTrigger(page).click();
 			const options = page.getByRole('option');
 			await expect(options.first()).toBeVisible();
-			const resolvedHeight = (await popover.boundingBox())?.height;
-			expect(resolvedHeight).toBe(fallbackHeight);
 
-			await options.nth(0).click();
-			await options.nth(1).click();
+			await page.getByRole('option', { name: /Computer Science/ }).click();
+			await page.getByRole('option', { name: /Mathematics/ }).click();
 			await page.keyboard.press('Escape');
+
+			await levelGroup(page).getByRole('button', { name: '100s' }).click();
+			await levelGroup(page).getByRole('button', { name: '300s' }).click();
+			await levelGroup(page).getByRole('button', { name: 'All' }).click();
 
 			const chips = page.getByRole('group', { name: 'Selected subjects' });
 			await chips.getByRole('button').first().click();
-
-			const clearAll = page.getByRole('button', { name: 'Clear all' });
-			const clearBefore = await clearAll.boundingBox();
-			expect(clearBefore).not.toBeNull();
-
-			await page.getByRole('button', { name: 'Copy link' }).click();
-			await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-			const clearAfterCopied = await clearAll.boundingBox();
-			expect(clearAfterCopied?.x).toBe(clearBefore?.x);
-
-			await page.evaluate(() => {
-				(window as unknown as LayoutShiftWindow).__clipboardShouldFail = true;
-			});
-			await page.getByRole('button', { name: 'Copied' }).click();
-			await expect(page.getByRole('button', { name: 'Copy failed' })).toBeVisible();
-			const clearAfterFailed = await clearAll.boundingBox();
-			expect(clearAfterFailed?.x).toBe(clearBefore?.x);
 
 			await page.getByRole('button', { name: 'Settings' }).click();
 			await page.getByRole('switch', { name: 'Weekends' }).click();
 			await page.getByRole('switch', { name: '24-hour time' }).click();
 			await page.keyboard.press('Escape');
 
-			await page.getByRole('button', { name: 'Help' }).click();
-			await expect(page.getByRole('dialog')).toBeVisible();
-			await page.keyboard.press('Escape');
-
 			expect(await readClsReport(page)).toEqual({ cls: 0, shifts: [] });
+			await context.close();
 		});
 	}
 
-	for (const routeCase of [
-		{ url: './', label: 'empty initial load' },
-		{ url: './?s=CSCI,MATH', label: 'share link load' }
+	for (const seedCase of [
+		{ seeded: false, label: 'empty initial load' },
+		{ seeded: true, label: 'pre-seeded localStorage load' }
 	]) {
-		test(`delayed web fonts and schedule data produce zero CLS (${routeCase.label})`, async ({
+		test(`delayed web fonts and schedule data produce zero CLS (${seedCase.label})`, async ({
 			browser
 		}) => {
 			const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 			const page = await context.newPage();
 			await installClsObserver(page);
+			if (seedCase.seeded) {
+				await page.addInitScript(
+					({ subjectsKey, levelsKey }) => {
+						localStorage.setItem(subjectsKey, JSON.stringify(['CSCI', 'MATH']));
+						localStorage.setItem(levelsKey, JSON.stringify(['100']));
+					},
+					{ subjectsKey: SELECTED_SUBJECTS_KEY, levelsKey: SELECTED_LEVELS_KEY }
+				);
+			}
 
 			await page.route('**/*.woff2', async (route) => {
 				await new Promise((resolve) => setTimeout(resolve, 250));
 				await route.continue();
 			});
-			await page.route('**/schedule.json', async (route) => {
+			await page.route('**/schedule.json*', async (route) => {
 				await new Promise((resolve) => setTimeout(resolve, 600));
 				await route.continue();
 			});
 
-			await page.goto(routeCase.url);
+			await page.goto('./');
 			await ready(page);
 			await page.evaluate(() => document.fonts.ready);
+			if (seedCase.seeded) {
+				await expect(heatmapRegion(page)).toBeVisible();
+			}
 
 			const loadedFonts = await page.evaluate(() =>
 				[...document.fonts]
@@ -291,34 +323,301 @@ test.describe('meettime app', () => {
 		await ready(page);
 	});
 
+	test('zero-prose header, footer, legend, and equal-edge alignment at desktop and mobile', async ({
+		page
+	}) => {
+		const header = page.locator('header');
+		await expect(header.getByRole('heading', { level: 1 })).toHaveText('Chico State Meettime');
+		await expect(header.getByRole('button')).toHaveCount(1);
+		await expect(header.getByRole('button', { name: 'Settings' })).toBeVisible();
+		await expect(header.getByRole('button', { name: 'Help' })).toHaveCount(0);
+		await expect(header).toHaveText('Chico State Meettime');
+		await expect(page.locator('label, h2')).toHaveCount(0);
+
+		const footer = page.locator('footer');
+		await expect(footer.locator('span').first()).toHaveText('Fall 2026');
+		const github = footer.getByRole('link', { name: 'GitHub', exact: true });
+		await expect(github).toHaveAttribute('href', 'https://github.com/Lomzem/meettime');
+		await expect(github).not.toHaveAttribute('target', '_blank');
+
+		await selectSubjects(page, ['Computer Science (CSCI)']);
+		const legend = page.getByRole('img', { name: 'Enrollment: 0 to 90' });
+		await expect(legend).toBeVisible();
+		await expect(legend).toContainText('Enrollment');
+		await expect(legend).toContainText('0');
+		await expect(legend).toContainText('90');
+		await expect(legend.locator('span > span')).toHaveCount(5);
+		await expect(page.getByRole('table')).toHaveAttribute('aria-describedby', 'enrollment-legend');
+
+		for (const size of [
+			{ width: 1280, height: 800, shortcutVisible: true },
+			{ width: 390, height: 844, shortcutVisible: false }
+		]) {
+			await page.setViewportSize({ width: size.width, height: size.height });
+			const shortcutBadge = subjectTrigger(page).locator('kbd');
+			await (size.shortcutVisible
+				? expect(shortcutBadge).toBeVisible()
+				: expect(shortcutBadge).toBeHidden());
+			const boxes = await page.evaluate(() => {
+				const measure = (selector: string) => {
+					const rect = document.querySelector(selector)?.getBoundingClientRect();
+					return rect ? { x: Math.round(rect.left), width: Math.round(rect.width) } : null;
+				};
+				return {
+					header: measure('header'),
+					controls: measure('main > section:first-of-type'),
+					heatmap: measure('section[aria-label="Enrollment by day and time"]'),
+					footer: measure('footer')
+				};
+			});
+			expect(boxes.header).not.toBeNull();
+			expect(boxes.controls).toEqual(boxes.header);
+			expect(boxes.heatmap).toEqual(boxes.header);
+			expect(boxes.footer).toEqual(boxes.header);
+		}
+	});
+
+	test('course-level progressive disclosure, multi-level filtering, and stable table geometry', async ({
+		page
+	}) => {
+		await expect(levelGroup(page)).toHaveCount(0);
+
+		await selectSubjects(page, ['Agriculture (AGRI)']);
+		await expect(levelGroup(page)).toHaveCount(0);
+		await page.getByRole('button', { name: 'Clear selected subjects' }).click();
+
+		await selectSubjects(page, ['Independent Study (INST)']);
+		await expect(heatmapRegion(page)).toBeVisible();
+		await expect(levelGroup(page)).toHaveCount(0);
+		await expect(page.locator('#enrollment-legend')).toHaveCount(0);
+		await expect(page.getByRole('table')).not.toHaveAttribute(
+			'aria-describedby',
+			'enrollment-legend'
+		);
+		await page.getByRole('button', { name: 'Clear selected subjects' }).click();
+
+		await selectSubjects(page, ['Computer Science (CSCI)']);
+		const levels = levelGroup(page);
+		await expect(levels).toBeVisible();
+		const pillNames = await levels.getByRole('button').allTextContents();
+		expect(pillNames).toEqual(['All', '100s', '200s', '300s', '400s', '500s', '600s']);
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
+		await levels.getByRole('button', { name: 'All' }).click();
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
+		expect(await cellValue(page, 'Monday', '9:00 am')).toBe('90');
+		expect(await cellValue(page, 'Monday', '11:00 am')).toBe('60');
+		expect(await cellValue(page, 'Monday', '1:00 pm')).toBe('18');
+
+		const table = page.getByRole('table');
+		const unfilteredBox = await table.boundingBox();
+		expect(unfilteredBox).not.toBeNull();
+
+		await levels.getByRole('button', { name: '100s' }).click();
+		await expect(levels.getByRole('button', { name: '100s' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
+		expect(await cellValue(page, 'Monday', '9:00 am')).toBe('90');
+		expect(await cellValue(page, 'Monday', '11:00 am')).toBe('0');
+		expect(await cellValue(page, 'Monday', '1:00 pm')).toBe('0');
+
+		await levels.getByRole('button', { name: '300s' }).click();
+		expect(await cellValue(page, 'Monday', '9:00 am')).toBe('90');
+		expect(await cellValue(page, 'Monday', '11:00 am')).toBe('60');
+		expect(await cellValue(page, 'Monday', '1:00 pm')).toBe('0');
+
+		await levels.getByRole('button', { name: 'All' }).click();
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await levels.getByRole('button', { name: 'All' }).click();
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		expect(await cellValue(page, 'Monday', '1:00 pm')).toBe('18');
+		expect(await cellValue(page, 'Tuesday', '10:00 am')).toBe('75');
+
+		await levels.getByRole('button', { name: '600s' }).click();
+		await expect(page.getByRole('img', { name: 'Enrollment: 0 to 18' })).toBeVisible();
+		expect(await cellValue(page, 'Monday', '1:00 pm')).toBe('18');
+		expect(await cellValue(page, 'Monday', '9:00 am')).toBe('0');
+		expect(await table.boundingBox()).toEqual(unfilteredBox);
+	});
+
+	test('active-but-absent level pills keep geometry stable and restore focus on dismissal', async ({
+		page
+	}) => {
+		await selectSubjects(page, ['Computer Science (CSCI)']);
+		const levels = levelGroup(page);
+		await levels.getByRole('button', { name: '600s' }).click();
+
+		await selectSubjects(page, ['Mathematics (MATH)']);
+		await page.getByRole('button', { name: 'Remove Computer Science' }).click();
+
+		const absentPill = levels.getByRole('button', { name: '600s' });
+		await expect(absentPill).toBeVisible();
+		await expect(absentPill).toHaveAttribute('aria-pressed', 'true');
+		await expect(absentPill).toHaveAttribute('data-absent', 'true');
+		await expect(page.locator('#enrollment-legend')).toHaveCount(0);
+		expect(await cellValue(page, 'Monday', '9:00 am')).toBe('0');
+
+		const table = page.getByRole('table');
+		const emptyLegendTableBox = await table.boundingBox();
+		expect(emptyLegendTableBox).not.toBeNull();
+
+		await absentPill.click();
+		await expect(absentPill).toHaveCount(0);
+		await expect(levels.getByRole('button', { name: 'All' })).toBeFocused();
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(page.getByRole('img', { name: 'Enrollment: 0 to 110' })).toBeVisible();
+		expect(await table.boundingBox()).toEqual(emptyLegendTableBox);
+
+		await seedStorage(page, { codes: ['AGRI'], levels: ['600'] });
+		await page.reload();
+		await ready(page);
+		const seededAbsentPill = levels.getByRole('button', { name: '600s' });
+		await expect(seededAbsentPill).toBeVisible();
+		await expect(seededAbsentPill).toHaveAttribute('data-absent', 'true');
+		await seededAbsentPill.click();
+		await expect(levels).toHaveCount(0);
+		await expect(subjectTrigger(page)).toBeFocused();
+
+		await seedStorage(page, { codes: ['AGRI'], levels: ['600'] });
+		await page.reload();
+		await ready(page);
+		await levels.getByRole('button', { name: 'All' }).click();
+		await expect(levels).toHaveCount(0);
+		await expect(subjectTrigger(page)).toBeFocused();
+
+		await seedStorage(page, { codes: ['AGRI'], levels: ['200'] });
+		await page.reload();
+		await ready(page);
+		const seededPresentPill = levels.getByRole('button', { name: '200s' });
+		await expect(seededPresentPill).toBeVisible();
+		await expect(seededPresentPill).not.toHaveAttribute('data-absent');
+		await seededPresentPill.click();
+		await expect(levels).toHaveCount(0);
+		await expect(subjectTrigger(page)).toBeFocused();
+	});
+
+	test('level persistence uses canonical order, tolerates invalid data, survives chip removal, and clears with Clear', async ({
+		page
+	}) => {
+		await selectSubjects(page, ['Computer Science (CSCI)', 'Mathematics (MATH)']);
+		const levels = levelGroup(page);
+		await levels.getByRole('button', { name: '300s' }).click();
+		await levels.getByRole('button', { name: '100s' }).click();
+
+		await expect
+			.poll(() => page.evaluate((key) => localStorage.getItem(key), SELECTED_LEVELS_KEY))
+			.toBe(JSON.stringify(['100', '300']));
+
+		await page.reload();
+		await ready(page);
+		await expect(levels.getByRole('button', { name: '100s' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(levels.getByRole('button', { name: '300s' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
+		await page.getByRole('button', { name: 'Remove Mathematics' }).click();
+		expect(await page.evaluate((key) => localStorage.getItem(key), SELECTED_LEVELS_KEY)).toBe(
+			JSON.stringify(['100', '300'])
+		);
+		await expect(levels.getByRole('button', { name: '100s' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
+		const clearButton = page.getByRole('button', { name: 'Clear selected subjects' });
+		await expect(clearButton).toHaveText('Clear');
+		await clearButton.click();
+		await expect(subjectTrigger(page)).toBeFocused();
+		await expect(heatmapRegion(page)).toBeHidden();
+		expect(await page.evaluate((key) => localStorage.getItem(key), SELECTED_SUBJECTS_KEY)).toBe(
+			'[]'
+		);
+		expect(await page.evaluate((key) => localStorage.getItem(key), SELECTED_LEVELS_KEY)).toBe('[]');
+
+		await page.evaluate(
+			({ subjectsKey, levelsKey }) => {
+				localStorage.setItem(subjectsKey, JSON.stringify(['CSCI']));
+				localStorage.setItem(levelsKey, 'not valid json');
+			},
+			{ subjectsKey: SELECTED_SUBJECTS_KEY, levelsKey: SELECTED_LEVELS_KEY }
+		);
+		await page.reload();
+		await ready(page);
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
+		await page.evaluate(
+			({ levelsKey }) => {
+				localStorage.setItem(levelsKey, JSON.stringify(['999', 'bogus']));
+			},
+			{ levelsKey: SELECTED_LEVELS_KEY }
+		);
+		await page.reload();
+		await ready(page);
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+	});
+
 	test('Mod+K focuses search and remains disabled while a dialog is open', async ({ page }) => {
-		const subjectPicker = page.getByRole('button', { name: 'Subjects', exact: true });
+		const trigger = subjectTrigger(page);
 		await page.keyboard.press('Control+K');
 		await expect(page.getByPlaceholder('Search subjects…')).toBeFocused();
 		await page.keyboard.press('Escape');
-		await expect(subjectPicker).toBeFocused();
+		await expect(trigger).toBeFocused();
+		await expect(page.getByPlaceholder('Search subjects…')).toBeHidden();
 
 		await page.getByRole('button', { name: 'Settings' }).click();
 		await expect(page.getByRole('switch', { name: 'Keyboard shortcut' })).toHaveCount(0);
 		await page.keyboard.press('Control+K');
-		await expect(page.getByRole('dialog')).toContainText('Settings');
+		await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
 		await expect(page.getByPlaceholder('Search subjects…')).toBeHidden();
 	});
 
-	test('subject search exposes native scrolling and avoids iOS focus zoom', async ({ page }) => {
+	test('subject search exposes native scrolling, empty state, and avoids iOS focus zoom', async ({
+		page
+	}) => {
 		const viewport = await page.locator('meta[name="viewport"]').getAttribute('content');
 		expect(viewport).toContain('width=device-width');
 		expect(viewport).not.toContain('user-scalable=no');
 		expect(viewport).not.toContain('maximum-scale');
 
-		const subjectPicker = page.getByRole('button', { name: 'Subjects', exact: true });
+		const trigger = subjectTrigger(page);
 		for (const size of [
 			{ width: 390, height: 844 },
 			{ width: 844, height: 390 },
 			{ width: 1280, height: 800 }
 		]) {
 			await page.setViewportSize(size);
-			await subjectPicker.click();
+			await trigger.click();
 			const input = page.getByPlaceholder('Search subjects…');
 			await expect(input).toBeVisible();
 			await input.focus();
@@ -337,8 +636,9 @@ test.describe('meettime app', () => {
 			expect(overflow.scrollbarWidth).not.toBe('none');
 			expect(overflow.scrollHeight).toBeGreaterThan(overflow.clientHeight);
 
-			await input.fill('computer');
-			await expect(input).toHaveValue('computer');
+			await input.fill('zzzz-no-match');
+			await expect(list).toContainText('No results');
+
 			const clearSearch = page.getByRole('button', { name: 'Clear subject search' });
 			await expect(clearSearch).toBeVisible();
 			const inputBox = await input.boundingBox();
@@ -357,8 +657,8 @@ test.describe('meettime app', () => {
 		page
 	}) => {
 		await selectFirstSubject(page);
-		const subjectPicker = page.getByRole('button', { name: 'Subjects', exact: true });
-		await subjectPicker.click();
+		const trigger = subjectTrigger(page);
+		await trigger.click();
 		const input = page.getByPlaceholder('Search subjects…');
 		const items = page.getByRole('option');
 		await expect(items.first()).toBeVisible();
@@ -381,9 +681,9 @@ test.describe('meettime app', () => {
 			await expect(input).toHaveValue('');
 			await expect(input).toBeFocused();
 			await expect(clearSearch).toHaveCount(0);
-			await expect(subjectPicker).toHaveAttribute('aria-expanded', 'true');
+			await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 			await expect(items).toHaveCount(completeSubjectCount);
-			await expect(subjectPicker).toContainText('1 selected');
+			await expect(trigger).toHaveAccessibleName('Subjects 1');
 		}
 	});
 
@@ -449,27 +749,14 @@ test.describe('meettime app', () => {
 		);
 	});
 
-	test('selected subjects persist without pruning unknown codes and clear with focus restored', async ({
+	test('selected subjects persist without pruning unknown codes and recover from invalid JSON', async ({
 		page
 	}) => {
-		const subjectPicker = page.getByRole('button', { name: 'Subjects', exact: true });
-		const heatmap = page.getByRole('region', { name: 'Enrollment by day and time' });
+		const trigger = subjectTrigger(page);
+		const heatmap = heatmapRegion(page);
 		await expect(heatmap).toBeHidden();
 		await selectFirstSubject(page);
 		await expect(heatmap).toBeVisible();
-
-		const legend = page.getByRole('img', { name: 'Relative enrollment: lower to higher.' });
-		await expect(legend).toBeVisible();
-		await expect(legend).toContainText('Lower enrollment');
-		await expect(legend).toContainText('Higher enrollment');
-		await expect(page.getByRole('table')).toHaveAttribute('aria-describedby', 'enrollment-legend');
-		const legendGap = await legend.evaluate((element) => {
-			const legendRect = element.getBoundingClientRect();
-			const tableRect = document.querySelector('table')!.getBoundingClientRect();
-			return tableRect.top - legendRect.bottom;
-		});
-		expect(legendGap).toBeGreaterThanOrEqual(0);
-		expect(legendGap).toBeLessThanOrEqual(8);
 		await expect(page.getByRole('rowheader', { name: '7:00 am' })).toBeVisible();
 		await expect(page.getByRole('rowheader', { name: '7:00 pm' })).toBeVisible();
 
@@ -480,134 +767,72 @@ test.describe('meettime app', () => {
 		expect(storedAfterSelect).not.toBeNull();
 		const selectedCode = (JSON.parse(storedAfterSelect!) as string[])[0];
 
-		await page.evaluate(
-			({ key, code }) => localStorage.setItem(key, JSON.stringify([code, 'UNKNOWN'])),
-			{ key: SELECTED_SUBJECTS_KEY, code: selectedCode }
-		);
+		await seedStorage(page, { codes: [selectedCode, 'UNKNOWN'] });
 		await page.reload();
 		await ready(page);
-		await expect(subjectPicker).toContainText('1 selected');
+		await expect(trigger).toHaveAccessibleName('Subjects 1');
 		expect(await page.evaluate((key) => localStorage.getItem(key), SELECTED_SUBJECTS_KEY)).toBe(
 			JSON.stringify([selectedCode, 'UNKNOWN'])
 		);
 
-		const clearAll = page.getByRole('button', { name: 'Clear all' });
-		await expect(clearAll).toHaveCSS('border-top-width', '1px');
-		await clearAll.click();
-		await expect(subjectPicker).toBeFocused();
+		await page.getByRole('button', { name: 'Clear selected subjects' }).click();
+		await expect(trigger).toBeFocused();
 		await expect(heatmap).toBeHidden();
-		await expect
-			.poll(() => page.evaluate((key) => localStorage.getItem(key), SELECTED_SUBJECTS_KEY))
-			.toBe('[]');
 		await page.reload();
-		await expect(subjectPicker).toContainText('Select subjects');
+		await ready(page);
+		await expect(trigger).toHaveAccessibleName('Subjects');
 
 		await page.evaluate((key) => localStorage.setItem(key, 'invalid JSON'), SELECTED_SUBJECTS_KEY);
 		await page.reload();
-		await expect(subjectPicker).toContainText('Select subjects');
-
-		await page.goto('./?s=INST');
 		await ready(page);
-		await expect(heatmap).toBeVisible();
-		await expect(legend).toHaveCount(0);
-		await expect(page.getByRole('table')).not.toHaveAttribute(
-			'aria-describedby',
-			'enrollment-legend'
-		);
+		await expect(trigger).toHaveAccessibleName('Subjects');
 	});
 
-	test('share link hydrates selection, updates URL via replaceState, and never mutates localStorage', async ({
+	test('subject, level, and Clear changes sync live across tabs via storage events', async ({
+		context,
 		page
 	}) => {
-		await page.evaluate(
-			(key) => localStorage.setItem(key, JSON.stringify(['BIOL'])),
-			SELECTED_SUBJECTS_KEY
+		const secondPage = await context.newPage();
+		await secondPage.goto('./');
+		await ready(secondPage);
+		await expect(heatmapRegion(secondPage)).toBeHidden();
+
+		await selectSubjects(page, ['Computer Science (CSCI)']);
+		await expect(subjectTrigger(secondPage)).toHaveAccessibleName('Subjects 1');
+		await expect(heatmapRegion(secondPage)).toBeVisible();
+		await expect(levelGroup(secondPage)).toBeVisible();
+		expect(await cellValue(secondPage, 'Monday', '11:00 am')).toBe('60');
+
+		await levelGroup(page).getByRole('button', { name: '100s' }).click();
+		await expect(levelGroup(secondPage).getByRole('button', { name: '100s' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(levelGroup(secondPage).getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
+		expect(await cellValue(secondPage, 'Monday', '9:00 am')).toBe('90');
+		expect(await cellValue(secondPage, 'Monday', '11:00 am')).toBe('0');
+
+		await page.getByRole('button', { name: 'Clear selected subjects' }).click();
+		await expect(subjectTrigger(secondPage)).toHaveAccessibleName('Subjects');
+		await expect(heatmapRegion(secondPage)).toBeHidden();
+		await expect(levelGroup(secondPage)).toHaveCount(0);
+
+		await selectSubjects(secondPage, ['Computer Science (CSCI)']);
+		await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects 1');
+		await expect(levelGroup(page).getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
 		);
 
-		await page.goto('./?s=CSCI,MATH');
-		await ready(page);
-
-		const subjectPicker = page.getByRole('button', { name: 'Subjects', exact: true });
-		await expect(subjectPicker).toContainText('2 selected');
-		await expect(page.getByRole('region', { name: 'Enrollment by day and time' })).toBeVisible();
-		expect(await page.evaluate((key) => localStorage.getItem(key), SELECTED_SUBJECTS_KEY)).toBe(
-			JSON.stringify(['BIOL'])
-		);
-
-		await page.getByRole('button', { name: 'Remove Mathematics' }).click();
-		await expect(subjectPicker).toContainText('1 selected');
-		expect(new URL(page.url()).searchParams.get('s')).toBe('CSCI');
-		expect(await page.evaluate((key) => localStorage.getItem(key), SELECTED_SUBJECTS_KEY)).toBe(
-			JSON.stringify(['BIOL'])
-		);
-
-		await page.getByRole('button', { name: 'Clear all' }).click();
-		await expect(subjectPicker).toContainText('Select subjects');
-		expect(new URL(page.url()).searchParams.get('s')).toBeNull();
-		expect(await page.evaluate((key) => localStorage.getItem(key), SELECTED_SUBJECTS_KEY)).toBe(
-			JSON.stringify(['BIOL'])
-		);
+		await secondPage.close();
 	});
 
-	test('copy link writes share URL and shows copied feedback on success', async ({ page }) => {
-		await page.addInitScript(() => {
-			const target = { text: '' };
-			Object.defineProperty(window, '__copiedText', { value: target, writable: true });
-			Object.defineProperty(navigator, 'clipboard', {
-				configurable: true,
-				value: {
-					writeText: async (text: string) => {
-						target.text = text;
-					}
-				}
-			});
-		});
-		await page.goto('./?s=CSCI');
-		await ready(page);
-
-		await page.getByRole('button', { name: 'Copy link' }).click();
-		await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-		const copiedText = await page.evaluate(
-			() => (window as unknown as { __copiedText: { text: string } }).__copiedText.text
-		);
-		expect(copiedText).toContain('?s=CSCI');
-	});
-
-	test('best meeting times strip ranks 9 am to 5 pm windows and highlights matching cells', async ({
-		page
-	}) => {
-		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto('./?s=CSCI');
-		await ready(page);
-
-		const bestSection = page.getByRole('region', {
-			name: 'Best meeting times (9 am–5 pm, peak enrollment)'
-		});
-		await expect(bestSection).toBeVisible();
-
-		const firstPill = bestSection.getByRole('button').first();
-		await expect(firstPill).toHaveAttribute('aria-pressed', 'false');
-		await expect(firstPill).toContainText('Friday');
-		await expect(firstPill).toContainText('0 peak');
-
-		const widths = await pageWidths(page);
-		expect(widths.document).toBeLessThanOrEqual(widths.viewport);
-
-		await firstPill.click();
-		await expect(firstPill).toHaveAttribute('aria-pressed', 'true');
-		const highlightedCells = page.locator('tbody td[data-highlighted="true"]');
-		expect(await highlightedCells.count()).toBeGreaterThanOrEqual(2);
-
-		await firstPill.click();
-		await expect(firstPill).toHaveAttribute('aria-pressed', 'false');
-		await expect(highlightedCells).toHaveCount(0);
-	});
-
-	test('load failure shows alert and Retry button recovers when network succeeds', async ({
-		page
-	}) => {
+	test('load failure shows Schedule unavailable alert and Retry recovers', async ({ page }) => {
 		let failNext = true;
-		await page.route('**/schedule.json', async (route) => {
+		await page.route('**/schedule.json*', async (route) => {
 			if (failNext) {
 				failNext = false;
 				await route.fulfill({ status: 500, body: 'Internal Server Error' });
@@ -619,58 +844,15 @@ test.describe('meettime app', () => {
 		await page.goto('./');
 		const alert = page.getByRole('alert');
 		await expect(alert).toBeVisible();
-		await expect(alert).toContainText('HTTP 500');
+		await expect(alert).toContainText('Schedule unavailable');
 
 		await alert.getByRole('button', { name: 'Retry' }).click();
 		await ready(page);
 		await expect(alert).toBeHidden();
-		await expect(page.getByRole('button', { name: 'Subjects', exact: true })).toBeFocused();
+		await expect(subjectTrigger(page)).toBeFocused();
 	});
 
-	test('aborted SubjectCommandMenu chunk shows inline recovery alert without blanking page', async ({
-		page
-	}) => {
-		await page.route('**/assets/SubjectCommandMenu-*.js', (route) => route.abort());
-		await page.getByRole('button', { name: 'Subjects', exact: true }).click();
-		await expect(page.getByRole('heading', { level: 1 })).toContainText('Chico State Meettime');
-		const alert = page.getByRole('alert');
-		await expect(alert).toBeVisible();
-		await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible();
-	});
-
-	test('aborted SettingsDialog chunk alerts above the fold and keeps Ctrl+K working', async ({
-		page
-	}) => {
-		await page.setViewportSize({ width: 1280, height: 800 });
-		await page.goto('./?s=CSCI,MATH');
-		await ready(page);
-		await expect(page.getByRole('region', { name: 'Enrollment by day and time' })).toBeVisible();
-
-		await page.route('**/assets/SettingsDialog-*.js', (route) => route.abort());
-		await page.getByRole('button', { name: 'Settings' }).click();
-
-		const alert = page.getByRole('alert');
-		await expect(alert).toBeVisible();
-		await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible();
-		const alertBox = await alert.boundingBox();
-		expect(alertBox).not.toBeNull();
-		expect(alertBox!.y).toBeLessThan(800);
-		expect(alertBox!.y + alertBox!.height).toBeLessThan(800);
-
-		await page.keyboard.press('Control+k');
-		await expect(page.getByPlaceholder('Search subjects…')).toBeFocused();
-	});
-
-	test('share link normalizes lowercase subject codes to uppercase', async ({ page }) => {
-		await page.goto('./?s=csci');
-		await ready(page);
-		await expect(page.getByRole('button', { name: 'Subjects', exact: true })).toContainText(
-			'1 selected'
-		);
-		await expect(page.getByRole('button', { name: 'Remove Computer Science' })).toBeVisible();
-	});
-
-	test('blocked browser storage does not prevent loading, controls, or emit pageerror', async ({
+	test('blocked browser storage preserves subject and level edits in memory without pageerror', async ({
 		page
 	}) => {
 		const pageErrors: string[] = [];
@@ -688,8 +870,15 @@ test.describe('meettime app', () => {
 		await page.reload();
 		await ready(page);
 
-		await selectFirstSubject(page);
-		await expect(page.getByRole('region', { name: 'Enrollment by day and time' })).toBeVisible();
+		await selectSubjects(page, ['Computer Science (CSCI)']);
+		await expect(heatmapRegion(page)).toBeVisible();
+		await levelGroup(page).getByRole('button', { name: '100s' }).click();
+		await expect(levelGroup(page).getByRole('button', { name: '100s' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		expect(await cellValue(page, 'Monday', '11:00 am')).toBe('0');
+
 		await page.getByRole('button', { name: 'Settings' }).click();
 		const darkButton = page.getByRole('button', { name: 'Dark' });
 		await expect(darkButton).toHaveAttribute('aria-pressed', 'false');
@@ -699,40 +888,8 @@ test.describe('meettime app', () => {
 		expect(pageErrors).toEqual([]);
 	});
 
-	test('help dialog is modal, concise, and restores focus', async ({ page }) => {
-		const help = page.getByRole('button', { name: 'Help' });
-		await help.click();
-		const dialog = page.getByRole('dialog');
-		await expect(dialog).toContainText('Select subjects to see enrollment by day and time');
-		await expect(dialog).toContainText('Chico State Student Center');
-		await expect(dialog).toContainText('updates daily');
-
-		const backdrop = page.locator('[data-slot="dialog-backdrop"]');
-		const overlayStyle = await backdrop.evaluate((element) => ({
-			backgroundColor: getComputedStyle(element).backgroundColor,
-			backdropFilter: getComputedStyle(element).backdropFilter
-		}));
-		expect(overlayStyle.backgroundColor).toContain('0.5');
-		expect(overlayStyle.backdropFilter).toBe('none');
-
-		const colors = await dialog
-			.locator('p')
-			.first()
-			.evaluate((paragraph) => ({
-				body: getComputedStyle(paragraph).color,
-				dialog: getComputedStyle(paragraph.closest('[role="dialog"]')!).color
-			}));
-		expect(colors.body).toBe(colors.dialog);
-		await page.keyboard.press('Escape');
-		await expect(help).toBeFocused();
-	});
-
-	test('source link is a same-tab link at the page bottom', async ({ page }) => {
+	test('footer stays anchored near the bottom of the viewport', async ({ page }) => {
 		const footer = page.locator('footer');
-		const source = page.getByRole('link', { name: 'View source on GitHub' });
-		await expect(source).toHaveAttribute('href', 'https://github.com/Lomzem/meettime');
-		await expect(source).not.toHaveAttribute('target', '_blank');
-
 		const position = await footer.evaluate((element) => ({
 			bottom: element.getBoundingClientRect().bottom,
 			viewport: innerHeight
@@ -743,9 +900,9 @@ test.describe('meettime app', () => {
 	test('reduced motion suppresses feature animation', async ({ page }) => {
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await selectFirstSubject(page);
-		const duration = await page
-			.getByRole('region', { name: 'Enrollment by day and time' })
-			.evaluate((element) => getComputedStyle(element).animationDuration);
+		const duration = await heatmapRegion(page).evaluate(
+			(element) => getComputedStyle(element).animationDuration
+		);
 		expect(Number.parseFloat(duration)).toBeLessThanOrEqual(0.001);
 	});
 

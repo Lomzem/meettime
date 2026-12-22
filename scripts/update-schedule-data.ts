@@ -1,13 +1,16 @@
 import { join } from 'node:path';
 import { Data, Effect, Exit, Schema } from 'effect';
-import { aggregateSchedule, type SourceClass } from '../src/domain/schedule';
-import { replaceScheduleFile } from '../src/effects/schedule-file';
+import {
+	aggregateSchedule,
+	replaceScheduleFile,
+	type SourceClass
+} from '../src/lib/features/schedule/schedule-file';
 
 const MAIN_URL =
 	'https://cmsweb.csuchico.edu/psp/CCHIPRD/EMPLOYEE/SA/s/WEBLIB_HCX_CM.H_CLASS_SEARCH.FieldFormula.IScript_Main';
 const PAGE_URL =
 	'https://cmsweb.csuchico.edu/psc/CCHIPRD/EMPLOYEE/SA/s/WEBLIB_HCX_CM.H_CLASS_SEARCH.FieldFormula.IScript_ClassSearch';
-const OUTPUT_PATH = join(import.meta.dirname, '..', 'public', 'schedule.json');
+const OUTPUT_PATH = join(import.meta.dirname, '..', 'static', 'schedule.json');
 
 const MeetingSchema = Schema.Struct({
 	days: Schema.String,
@@ -20,6 +23,7 @@ const ClassSchema = Schema.Struct({
 	class_nbr: Schema.Int,
 	subject: Schema.String,
 	subject_descr: Schema.String,
+	catalog_nbr: Schema.String,
 	instruction_mode: Schema.String,
 	enrollment_total: Schema.Int,
 	meetings: Schema.Array(MeetingSchema)

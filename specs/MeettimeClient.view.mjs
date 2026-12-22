@@ -13,11 +13,11 @@ export const group = (v) => {
 };
 
 export const state = (v) => {
-	const mode =
-		v.home === 'link' ? 'Share link' : v.storageBlocked ? 'Storage blocked' : 'Saved storage';
+	const mode = v.storageBlocked ? 'Storage blocked' : 'Saved storage';
 	if (v.load === 'Loading') return [mode, 'Loading'];
 	if (v.load === 'Failed') return [mode, 'Load failed'];
-	return [mode, v.selectionCodes.length > 0 ? 'Ready (selected)' : 'Ready (empty)'];
+	if (v.selectionCodes.length === 0) return [mode, 'Ready (empty)'];
+	return [mode, v.selectionLevels.length > 0 ? 'Ready (filtered)' : 'Ready (selected)'];
 };
 
 export const step = (action, from, to) => {
@@ -37,11 +37,15 @@ export const step = (action, from, to) => {
 			? 'user adds subject'
 			: 'user removes subject';
 	}
-	if (action === 'ClearSubjects') return 'user clears selection';
-	if (action === 'OtherTabStorageUpdate') return 'other tab saves selection';
-	if (action === 'ReceiveStorageEvent') {
-		return from.home === 'storage' ? 'syncs selection from other tab' : 'ignores other tab update';
+	if (action === 'ToggleLevel') {
+		return to.selectionLevels.length > from.selectionLevels.length
+			? 'user adds level'
+			: 'user removes level';
 	}
+	if (action === 'ClearLevels') return 'user clears levels';
+	if (action === 'ClearSubjects') return 'user clears selection';
+	if (action === 'OtherTabStorageUpdate') return 'other tab updates storage';
+	if (action === 'ReceiveStorageEvent') return 'syncs selection from other tab';
 	if (action === 'RetriesExhaustedStutter') return 'retries exhausted';
 	return action;
 };

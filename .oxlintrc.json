@@ -1,13 +1,20 @@
 {
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
-	"plugins": ["typescript", "react", "jsx-a11y"],
+	"plugins": ["typescript"],
 	"jsPlugins": [
 		{
 			"name": "eslint-js",
 			"specifier": "oxlint-plugin-eslint"
 		}
 	],
-	"ignorePatterns": ["dist/**", "node_modules/**", "playwright-report/**", "test-results/**"],
+	"ignorePatterns": [
+		".svelte-kit/**",
+		"build/**",
+		"dist/**",
+		"node_modules/**",
+		"playwright-report/**",
+		"test-results/**"
+	],
 	"rules": {
 		"eslint/max-depth": ["error", 2],
 		"typescript/no-explicit-any": "error",
@@ -20,6 +27,10 @@
 			{
 				"selector": "ThrowStatement",
 				"message": "Return typed Effect errors via Effect.fail instead of throwing."
+			},
+			{
+				"selector": "Identifier[name='$effect']",
+				"message": "Do not use $effect; drive side effects from explicit transitions or onMount."
 			}
 		]
 	},
@@ -32,6 +43,10 @@
 					{
 						"selector": "TryStatement",
 						"message": "Use Effect.try or Effect.tryPromise instead of try/catch."
+					},
+					{
+						"selector": "Identifier[name='$effect']",
+						"message": "Do not use $effect; drive side effects from explicit transitions or onMount."
 					}
 				]
 			}

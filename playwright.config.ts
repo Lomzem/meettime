@@ -19,7 +19,7 @@ export default defineConfig({
 		channel: process.env.PLAYWRIGHT_CHANNEL || undefined
 	},
 	webServer: {
-		command: 'bun scripts/serve-test-dist.ts',
+		command: 'bun scripts/serve-test-build.ts',
 		url: baseURL,
 		reuseExistingServer: !process.env.CI
 	}

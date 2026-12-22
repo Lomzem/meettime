@@ -1,7 +1,9 @@
 node_modules
 
+.svelte-kit/
+build/
 dist/
-public/schedule.json
+static/schedule.json
 .vite/
 
 .DS_Store

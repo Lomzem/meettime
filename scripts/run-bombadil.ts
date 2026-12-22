@@ -1,13 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { Data, Effect, Exit } from 'effect';
 
 const ROOT_DIR = resolve(import.meta.dirname, '..');
-const FIXTURE_PATH = resolve(ROOT_DIR, 'tests', 'fixtures', 'schedule.json');
-const DIST_SCHEDULE_PATH = resolve(ROOT_DIR, 'dist', 'schedule.json');
 const TRACE_DIR = resolve(ROOT_DIR, 'test-results', 'bombadil');
 const TRACE_FILE = resolve(TRACE_DIR, 'trace.bin');
 const PORT = process.env.BOMBADIL_PORT ?? '4174';
@@ -71,17 +69,17 @@ function waitForServer(url: string, attempts: number): Effect.Effect<void, Bomba
 	});
 }
 
-function acquirePreviewServer(): Effect.Effect<ChildProcess> {
+function acquireBuildServer(): Effect.Effect<ChildProcess> {
 	return Effect.sync(() =>
-		spawn('bunx', ['vite', 'preview', '--host', '127.0.0.1', '--port', PORT, '--strictPort'], {
+		spawn('bun', ['scripts/serve-test-build.ts'], {
 			cwd: ROOT_DIR,
 			stdio: 'ignore',
-			env: process.env
+			env: { ...process.env, PORT }
 		})
 	);
 }
 
-function releasePreviewServer(child: ChildProcess): Effect.Effect<void> {
+function releaseBuildServer(child: ChildProcess): Effect.Effect<void> {
 	return Effect.sync(() => {
 		child.kill('SIGTERM');
 	});
@@ -91,28 +89,18 @@ const basePath = normalizeBasePath(process.env.BASE_PATH);
 const targetUrl = `http://127.0.0.1:${PORT}${basePath}`;
 
 const program = Effect.gen(function* () {
-	if (process.env.SKIP_BUILD !== '1' && process.env.CI !== 'true') {
-		const buildCode = yield* runCommand('bun', ['run', 'build']);
-		if (buildCode !== 0) {
-			return yield* Effect.fail(new BombadilRunError({ message: `Build failed (${buildCode})` }));
-		}
-	}
-
 	yield* Effect.tryPromise({
-		try: async () => {
-			await copyFile(FIXTURE_PATH, DIST_SCHEDULE_PATH);
-			await mkdir(TRACE_DIR, { recursive: true });
-		},
+		try: () => mkdir(TRACE_DIR, { recursive: true }),
 		catch: (cause) => new BombadilRunError({ message: `Setup failed: ${String(cause)}` })
 	});
 
 	const chromeExecutable = resolveChromeExecutable();
 
 	const exitCode = yield* Effect.acquireUseRelease(
-		acquirePreviewServer(),
+		acquireBuildServer(),
 		() =>
 			Effect.gen(function* () {
-				yield* waitForServer(targetUrl, 40);
+				yield* waitForServer(targetUrl, 150);
 				return yield* runCommand(
 					'bunx',
 					[
@@ -133,7 +121,7 @@ const program = Effect.gen(function* () {
 					chromeExecutable ? { CHROME: chromeExecutable } : undefined
 				);
 			}),
-		releasePreviewServer
+		releaseBuildServer
 	);
 
 	if (exitCode !== 0) {
