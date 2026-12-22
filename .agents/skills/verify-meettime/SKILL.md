@@ -39,7 +39,7 @@ Read every result with the `/statechart` skill: it prints each violated rule as 
 
 ## Coverage Map & Sync Baseline
 
-- **Sync baseline commit:** `44c7fec299b42cdcba28c27f4a53859dbd2b8cd7` (pre-commit working tree on branch `fix/ci-oxc-ui-sdk-tla`; stamp the Wave 3 commit hash here once committed, and advance it only after confirming the spec matches the code at the new commit).
+- **Sync baseline commit:** `e6159694b6906d496af6c42b84e873ed70a2bc13` (advance only after confirming `specs/MeettimeClient.tla` matches the covered files at the new commit and `bun run verify:tla` passes).
 - **Files and functions modeled 1-to-1:**
   - `src/domain/app-state.ts`: `createInitialState`, `visibleSelectedCodes`, `loadSucceeded`, `loadFailed`, `retryLoad`, `toggleSubject`, `clearSubjects`, `otherTabStorageUpdated`.
   - `src/App.tsx`: `createBootState`, `runSelectionEffects`, `dispatch`, the `fetchSchedule` effect (`AbortController` + `loadSucceeded`/`loadFailed`), and the `window` `'storage'` listener (`handleStorage` re-reading live `readStoredSelectedCodes()` on `SELECTED_SUBJECTS_KEY` and `event.key === null`).
