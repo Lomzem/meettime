@@ -4,7 +4,9 @@ import {
 	applyAnimationsToDocument,
 	DEFAULT_PREFERENCES,
 	readPreferences,
-	writePreferences,
+	writeAnimationsEnabled,
+	writeShowWeekends,
+	writeTimeFormat,
 	type Preferences
 } from './preferences';
 import { applyThemeToDocument, readThemeMode, writeThemeMode, type ThemeMode } from './theme';
@@ -15,7 +17,9 @@ export interface SettingsController {
 	readonly showWeekends: boolean;
 	readonly timeFormat: TimeFormat;
 	readonly boot: () => () => void;
-	readonly setPreferences: (next: Preferences) => void;
+	readonly setShowWeekends: (showWeekends: boolean) => void;
+	readonly setTimeFormat: (timeFormat: TimeFormat) => void;
+	readonly setAnimationsEnabled: (animationsEnabled: boolean) => void;
 	readonly setThemeMode: (next: ThemeMode) => void;
 }
 
@@ -42,10 +46,20 @@ export function createSettingsController(): SettingsController {
 		};
 	}
 
-	function setPreferences(next: Preferences): void {
-		preferences = next;
-		applyAnimationsToDocument(next.animationsEnabled);
-		Effect.runSync(writePreferences(next).pipe(Effect.ignore));
+	function setShowWeekends(showWeekends: boolean): void {
+		preferences = { ...preferences, showWeekends };
+		Effect.runSync(writeShowWeekends(showWeekends).pipe(Effect.ignore));
+	}
+
+	function setTimeFormat(timeFormat: TimeFormat): void {
+		preferences = { ...preferences, timeFormat };
+		Effect.runSync(writeTimeFormat(timeFormat).pipe(Effect.ignore));
+	}
+
+	function setAnimationsEnabled(animationsEnabled: boolean): void {
+		preferences = { ...preferences, animationsEnabled };
+		applyAnimationsToDocument(animationsEnabled);
+		Effect.runSync(writeAnimationsEnabled(animationsEnabled).pipe(Effect.ignore));
 	}
 
 	function setThemeMode(next: ThemeMode): void {
@@ -68,7 +82,9 @@ export function createSettingsController(): SettingsController {
 			return preferences.timeFormat;
 		},
 		boot,
-		setPreferences,
+		setShowWeekends,
+		setTimeFormat,
+		setAnimationsEnabled,
 		setThemeMode
 	};
 }

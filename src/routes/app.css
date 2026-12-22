@@ -55,6 +55,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+	color-scheme: light;
 	--background: oklch(1 0 0);
 	--foreground: oklch(0.2674 0.009 248.1657);
 	--card: oklch(1 0 0);
@@ -101,6 +102,7 @@
 }
 
 .dark {
+	color-scheme: dark;
 	--background: oklch(0.145 0.0028 247.4358);
 	--foreground: oklch(0.9848 0 0);
 	--card: oklch(0.1803 0.0047 248.0863);
@@ -223,19 +225,40 @@
 	}
 }
 
-@keyframes heatmap-enter {
-	from {
-		opacity: 0;
-		transform: translateY(6px);
-	}
-}
-
 @utility chip-enter {
 	animation: chip-enter 140ms ease-out;
 }
 
-@utility heatmap-enter {
-	animation: heatmap-enter 180ms ease-out;
+@media (forced-colors: active) {
+	[data-slot='toggle'][aria-pressed='true'],
+	[data-slot='toggle'][aria-pressed='true']:hover {
+		background-color: Highlight;
+		border-color: Highlight;
+		color: HighlightText;
+		forced-color-adjust: none;
+	}
+
+	[data-slot='switch'] {
+		background-color: Canvas;
+		border: 1px solid CanvasText;
+		forced-color-adjust: none;
+	}
+
+	[data-slot='switch'] [data-slot='switch-thumb'] {
+		background-color: CanvasText;
+		forced-color-adjust: none;
+	}
+
+	[data-slot='switch'][data-checked] {
+		background-color: Highlight;
+		border-color: Highlight;
+		forced-color-adjust: none;
+	}
+
+	[data-slot='switch'][data-checked] [data-slot='switch-thumb'] {
+		background-color: HighlightText;
+		forced-color-adjust: none;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

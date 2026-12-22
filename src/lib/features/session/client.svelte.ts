@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit } from 'effect';
-import { fetchSchedule } from '$lib/features/schedule';
+import { fetchSchedule, type CourseLevel } from '$lib/features/schedule';
 import {
 	createInitialState,
 	loadFailed,
@@ -73,8 +73,14 @@ export function createMeettimeClient(options: MeettimeClientOptions = {}): Meett
 	}
 
 	function boot(): () => void {
-		const storedCodes = Effect.runSync(readStoredSelectedCodes());
-		const storedLevels = Effect.runSync(readStoredSelectedLevels());
+		const storedCodes = Effect.runSync(
+			readStoredSelectedCodes().pipe(Effect.catch(() => Effect.succeed([] as readonly string[])))
+		);
+		const storedLevels = Effect.runSync(
+			readStoredSelectedLevels().pipe(
+				Effect.catch(() => Effect.succeed([] as readonly CourseLevel[]))
+			)
+		);
 		const initial = createInitialState({ storedCodes, storedLevels });
 		state = initial.state;
 		runEffects(initial.effects);
@@ -87,8 +93,13 @@ export function createMeettimeClient(options: MeettimeClientOptions = {}): Meett
 			) {
 				return;
 			}
-			const codes = Effect.runSync(readStoredSelectedCodes());
-			const levels = Effect.runSync(readStoredSelectedLevels());
+			const codesExit = Effect.runSyncExit(readStoredSelectedCodes());
+			const levelsExit = Effect.runSyncExit(readStoredSelectedLevels());
+			if (Exit.isFailure(codesExit) && Exit.isFailure(levelsExit)) {
+				return;
+			}
+			const codes = Exit.isSuccess(codesExit) ? codesExit.value : state.selectedCodes;
+			const levels = Exit.isSuccess(levelsExit) ? levelsExit.value : state.selectedLevels;
 			dispatch((current) => otherTabStorageUpdated(current, codes, levels));
 		}
 

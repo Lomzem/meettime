@@ -35,14 +35,14 @@ Read every result with the `/statechart` skill: it prints each violated rule as 
 
 ## Coverage Map & Sync Baseline
 
-- **Covered files SHA-256:** `c3dbe871f46668dd96fbecf256e4031f57087386ccd6c0233c3d499d7f5925dd` (7 files: the 5 modeled files below plus `specs/MeettimeClient.tla` and `specs/MeettimeClient.cfg`; update only after confirming `specs/MeettimeClient.tla` matches all covered files and `bun run verify:tla` passes; enforced by `bun run verify:tla-sync`).
+- **Covered files SHA-256:** `ace0736d89406709deee5b2eb8b7e1e2d2fe1474bcf1675b2197d07f6cdef19d` (7 files: the 5 modeled files below plus `specs/MeettimeClient.tla` and `specs/MeettimeClient.cfg`; update only after confirming `specs/MeettimeClient.tla` matches all covered files and `bun run verify:tla` passes; enforced by `bun run verify:tla-sync`).
 - **Model size:** 1,497 states generated, 336 distinct states, depth 11 (`<= 500` distinct states).
 - **Initial state correspondence:** `Init` in `specs/MeettimeClient.tla` represents the post-`onMount` booted client state (after `client.boot()` reads `localStorage` and dispatches the initial `FetchSchedule` effect), not the prerendered SSR HTML shell.
 - **Files and functions modeled 1-to-1:**
   - `src/lib/features/session/app-state.ts`: `createInitialState`, `visibleSelectedCodes`, `loadSucceeded`, `loadFailed`, `retryLoad`, `toggleSubject`, `toggleLevel`, `clearLevels`, `clearSubjects`, `otherTabStorageUpdated`.
-  - `src/lib/features/session/client.svelte.ts`: `createMeettimeClient`, `boot`, `dispatch`, `runEffects` (`FetchSchedule` with `AbortController`, `PersistSelectedCodes`, `PersistSelectedLevels`), and the single `window` `'storage'` listener (`handleStorage` listening on `SELECTED_SUBJECTS_KEY`, `SELECTED_LEVELS_KEY`, and `event.key === null`, re-reading both keys live).
+  - `src/lib/features/session/client.svelte.ts`: `createMeettimeClient`, `boot`, `dispatch`, `runEffects` (`FetchSchedule` with `AbortController`, `PersistSelectedCodes`, `PersistSelectedLevels`), and the single `window` `'storage'` listener (`handleStorage` listening on `SELECTED_SUBJECTS_KEY`, `SELECTED_LEVELS_KEY`, and `event.key === null`, re-reading both keys live and preserving in-memory selections on transient read failure — `P29`).
   - `src/lib/features/session/storage.ts`: `readStoredSelectedCodes`, `writeStoredSelectedCodes`, `decodeSelectedCodesJson`, `readStoredSelectedLevels`, `writeStoredSelectedLevels`, `decodeSelectedLevelsJson`.
-  - `src/lib/features/schedule/dataset.ts`: `fetchSchedule` (modeled as async success or failure per `requestId`).
+  - `src/lib/features/schedule/dataset.ts`: `fetchSchedule` (modeled as async success or failure per `requestId`, with the 15s `FETCH_SCHEDULE_TIMEOUT` mapping to `LoadFailed(r)` — `P41`).
   - `src/routes/+page.svelte`: `onMount` booting `client.boot()` with synchronous cleanup, wiring user actions (`toggleSubject`, `toggleLevel`, `clearLevels`, `clearSubjects`, `retryLoad`) to `client.dispatch`.
 
 ## Bounds, Assumptions, and Out of Scope

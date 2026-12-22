@@ -26,5 +26,4 @@ export function applyThemeToDocument(mode: ThemeMode): void {
 		mode === 'dark' ||
 		(mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 	document.documentElement.classList.toggle('dark', dark);
-	document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
 }

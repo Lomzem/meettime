@@ -15,22 +15,21 @@
 		/>
 		<script>
 			{
-				const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-				document.documentElement.classList.toggle('dark', dark);
-				document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+				const root = document.documentElement;
+				root.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches);
+				Promise.resolve()
+					.then(() => {
+						const storedTheme = localStorage.getItem('mode-watcher-mode');
+						if (storedTheme === 'light' || storedTheme === 'dark') {
+							root.classList.toggle('dark', storedTheme === 'dark');
+						}
+						const storedAnimations = localStorage.getItem('meettime-animations');
+						if (storedAnimations === 'on' || storedAnimations === 'off') {
+							root.dataset.animations = storedAnimations;
+						}
+					})
+					.catch(() => {});
 			}
-		</script>
-		<script>
-			Promise.resolve()
-				.then(() => localStorage.getItem('mode-watcher-mode'))
-				.then((stored) => {
-					if (stored === 'light' || stored === 'dark') {
-						const dark = stored === 'dark';
-						document.documentElement.classList.toggle('dark', dark);
-						document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-					}
-				})
-				.catch(() => {});
 		</script>
 		%sveltekit.head%
 	</head>

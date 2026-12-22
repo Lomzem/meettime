@@ -13,6 +13,13 @@
 	} = $props();
 </script>
 
-<div data-slot="dialog-header" class={cn('flex flex-col gap-2', className)} {...rest}>
+<div
+	data-slot="dialog-header"
+	class={cn(
+		'flex min-h-8 flex-col justify-center gap-2 pr-10 pointer-coarse:min-h-11 pointer-coarse:pr-12',
+		className
+	)}
+	{...rest}
+>
 	{@render children?.()}
 </div>

@@ -38,28 +38,23 @@
 		</DialogHeader>
 
 		<div class="divide-y">
-			<div class="flex items-center justify-between gap-4 py-3 first:pt-0">
-				<label for="weekends" class="font-medium">Weekends</label>
+			<div class="flex items-center justify-between gap-4">
+				<label for="weekends" class="flex-1 cursor-pointer py-3 font-medium">Weekends</label>
 				<Switch
 					id="weekends"
 					bind:checked={
-						() => settings.preferences.showWeekends,
-						(checked) => settings.setPreferences({ ...settings.preferences, showWeekends: checked })
+						() => settings.preferences.showWeekends, (checked) => settings.setShowWeekends(checked)
 					}
 				/>
 			</div>
 
-			<div class="flex items-center justify-between gap-4 py-3">
-				<label for="time-format" class="font-medium">24-hour time</label>
+			<div class="flex items-center justify-between gap-4">
+				<label for="time-format" class="flex-1 cursor-pointer py-3 font-medium">24-hour time</label>
 				<Switch
 					id="time-format"
 					bind:checked={
 						() => settings.preferences.timeFormat === '24h',
-						(checked) =>
-							settings.setPreferences({
-								...settings.preferences,
-								timeFormat: checked ? '24h' : '12h'
-							})
+						(checked) => settings.setTimeFormat(checked ? '24h' : '12h')
 					}
 				/>
 			</div>
@@ -79,14 +74,13 @@
 				</ToggleGroup>
 			</div>
 
-			<div class="flex items-center justify-between gap-4 py-3 last:pb-0">
-				<label for="animations" class="font-medium">Animations</label>
+			<div class="flex items-center justify-between gap-4">
+				<label for="animations" class="flex-1 cursor-pointer py-3 font-medium">Animations</label>
 				<Switch
 					id="animations"
 					bind:checked={
 						() => settings.preferences.animationsEnabled,
-						(checked) =>
-							settings.setPreferences({ ...settings.preferences, animationsEnabled: checked })
+						(checked) => settings.setAnimationsEnabled(checked)
 					}
 				/>
 			</div>
