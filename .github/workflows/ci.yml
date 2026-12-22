@@ -16,44 +16,193 @@ on:
         type: string
 
 concurrency:
-  group: pages-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'pages-main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+  fast:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
-      - run: bun run update:data
-      - run: bun run check
-      - run: bun run lint
-      - run: bun run test:unit -- --run
-      - run: bun run test:e2e
-      - run: bun run build
-        env:
-          BASE_PATH: /${{ github.event.repository.name }}
-      - uses: actions/upload-pages-artifact@v5
-        if: github.event_name == 'push'
-        with:
-          path: build
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Format check
+        run: bun run format:check
+      - name: Lint
+        run: bun run lint
 
-  refresh:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+  typecheck:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run typecheck
+
+  unit-and-build:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify lint policy rules
+        run: bun run lint:rules
+      - name: Unit tests
+        run: bun run test:unit -- --run
+      - name: Stage deterministic fixture schedule
+        run: cp tests/fixtures/schedule.json public/schedule.json
+      - name: Build production bundle
+        run: bun run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}
+      - name: Check JS gzip bundle budget
+        run: bun run check:budget
+      - name: Upload tested dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 1
+
+  verify-tla:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Cache pinned tla2tools.jar
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tla2tools
+          key: tla2tools-v1.8.0-b6cd3c359d6b
+      - name: Run TLC model check
+        run: bun run verify:tla
+
+  e2e:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build fixture bundle
+        run: |
+          cp tests/fixtures/schedule.json public/schedule.json
+          bun run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}
+      - name: Detect preinstalled Chrome
+        id: browser
+        run: |
+          if chrome_bin="$(command -v google-chrome)"; then
+            echo "PLAYWRIGHT_CHANNEL=chrome" >> "$GITHUB_ENV"
+            echo "CHROME=$chrome_bin" >> "$GITHUB_ENV"
+            echo "preinstalled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "preinstalled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache Playwright Chromium
+        if: steps.browser.outputs.preinstalled != 'true'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
+      - name: Install Playwright Chromium
+        if: steps.browser.outputs.preinstalled != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: bunx playwright install --with-deps chromium
+      - name: Run Playwright E2E tests
+        run: bun run test:e2e
+        env:
+          SKIP_BUILD: '1'
+          BASE_PATH: /${{ github.event.repository.name }}
+
+  bombadil:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build fixture bundle
+        run: |
+          cp tests/fixtures/schedule.json public/schedule.json
+          bun run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}
+      - name: Detect preinstalled Chrome
+        id: browser
+        run: |
+          if chrome_bin="$(command -v google-chrome)"; then
+            echo "PLAYWRIGHT_CHANNEL=chrome" >> "$GITHUB_ENV"
+            echo "CHROME=$chrome_bin" >> "$GITHUB_ENV"
+            echo "preinstalled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "preinstalled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache Playwright Chromium
+        if: steps.browser.outputs.preinstalled != 'true'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
+      - name: Install Playwright Chromium
+        if: steps.browser.outputs.preinstalled != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: bunx playwright install --with-deps chromium
+      - name: Run Bombadil property campaign
+        run: bun run test:bombadil
+        env:
+          SKIP_BUILD: '1'
+          BASE_PATH: /${{ github.event.repository.name }}
+      - name: Upload Bombadil trace on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bombadil-trace
+          path: test-results/bombadil
+          if-no-files-found: ignore
+          retention-days: 7
+
+  data:
+    if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
       - name: Keep scheduled workflow active
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
           if git log --since='28 days ago' --format='%s' | grep -Fx 'chore: keep scheduled workflow active' >/dev/null; then
             exit 0
@@ -62,30 +211,71 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit --allow-empty -m "chore: keep scheduled workflow active"
           git push
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
-      - name: Update schedule data
-        run: bun run update:data
+      - name: Fetch fresh schedule data
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          bun run update:data
+          bun scripts/validate-schedule-file.ts public/schedule.json
         env:
           SCHEDULE_TERM: ${{ inputs.term }}
-      - run: bun run check
-      - run: bun run lint
-      - run: bun run test:unit -- --run
-      - run: bun run test:e2e
-      - run: bun run build
+      - name: Reuse trusted schedule artifact or refresh on push
+        if: github.event_name == 'push'
         env:
-          BASE_PATH: /${{ github.event.repository.name }}
-      - uses: actions/upload-pages-artifact@v5
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          reused=false
+          current_workflow_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" | jq -r '.workflow_id')"
+          candidate_runs="$(
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${current_workflow_id}/runs?branch=main&status=success&per_page=20" \
+              | jq -r --argjson wf_id "$current_workflow_id" \
+                      --arg repo_id "$REPO_ID" \
+                      --argjson cur_run "${GITHUB_RUN_ID}" \
+                '.workflow_runs[]
+                  | select(.id != $cur_run)
+                  | select(.workflow_id == $wf_id)
+                  | select((.head_repository.id | tostring) == $repo_id)
+                  | select(.head_branch == "main")
+                  | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch")
+                  | .id'
+          )"
+
+          for run_id in $candidate_runs; do
+            artifact_id="$(
+              gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?name=schedule" \
+                | jq -r '.artifacts[] | select(.name == "schedule" and .expired == false) | .id' \
+                | head -n 1 || true
+            )"
+            if [ -z "$artifact_id" ]; then
+              continue
+            fi
+            if gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}/zip" > /tmp/schedule-artifact.zip \
+              && unzip -p /tmp/schedule-artifact.zip schedule.json > public/schedule.json \
+              && bun scripts/validate-schedule-file.ts public/schedule.json; then
+              echo "Reused validated schedule artifact ${artifact_id} from trusted run ${run_id}."
+              reused=true
+              break
+            fi
+            rm -f /tmp/schedule-artifact.zip public/schedule.json
+          done
+
+          if [ "$reused" != "true" ]; then
+            echo "No valid trusted schedule artifact found; running bun run update:data."
+            bun run update:data
+            bun scripts/validate-schedule-file.ts public/schedule.json
+          fi
+      - name: Upload validated schedule artifact
+        uses: actions/upload-artifact@v4
         with:
-          path: build
+          name: schedule
+          path: public/schedule.json
+          retention-days: 7
 
   deploy:
-    if: >-
-      always() &&
-      ((github.event_name == 'push' && needs.build.result == 'success') ||
-      ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.refresh.result == 'success'))
-    needs: [build, refresh]
+    timeout-minutes: 10
+    if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: [fast, typecheck, unit-and-build, verify-tla, e2e, bombadil, data]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -94,6 +284,27 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Download tested dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Download validated schedule artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: schedule
+          path: /tmp/schedule-artifact
+      - name: Stage and re-validate schedule.json into dist
+        run: |
+          cp /tmp/schedule-artifact/schedule.json dist/schedule.json
+          bun scripts/validate-schedule-file.ts dist/schedule.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
