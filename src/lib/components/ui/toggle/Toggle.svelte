@@ -10,9 +10,9 @@
 						'bg-transparent aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90 aria-pressed:hover:text-background',
 					outline:
 						'border border-input bg-transparent shadow-xs hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90 aria-pressed:hover:text-background',
-					pill: 'relative h-8 min-w-6 flex-auto rounded-sm border border-transparent bg-transparent px-0.5 text-xs text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-transparent hover:text-foreground aria-pressed:border-foreground/60 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:hover:bg-background lg:flex-none lg:px-2.5 lg:text-sm',
+					pill: 'relative h-8 min-w-6 flex-auto rounded-sm border border-transparent bg-transparent px-0.5 text-2xs text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-transparent hover:text-foreground aria-pressed:border-foreground/60 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:hover:bg-background sm:text-xs lg:flex-none lg:px-2.5 lg:text-sm',
 					'pill-absent':
-						'relative h-8 min-w-6 flex-auto rounded-sm border border-transparent bg-transparent px-0.5 text-xs text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-transparent hover:text-foreground aria-pressed:border-dashed aria-pressed:border-foreground/60 aria-pressed:bg-transparent aria-pressed:text-muted-foreground aria-pressed:hover:bg-transparent lg:flex-none lg:px-2.5 lg:text-sm',
+						'relative h-8 min-w-6 flex-auto rounded-sm border border-transparent bg-transparent px-0.5 text-2xs text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-transparent hover:text-foreground aria-pressed:border-dashed aria-pressed:border-foreground/60 aria-pressed:bg-transparent aria-pressed:text-muted-foreground aria-pressed:hover:bg-transparent sm:text-xs lg:flex-none lg:px-2.5 lg:text-sm',
 					segment:
 						'h-8 min-w-8 border border-input bg-transparent px-2 shadow-xs hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90 aria-pressed:hover:text-background'
 				},

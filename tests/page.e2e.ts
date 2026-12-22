@@ -297,18 +297,20 @@ test.describe('initial document preload and CLS', () => {
 
 			await page.goto('./');
 			await ready(page);
-			await page.evaluate(() => document.fonts.ready);
 			if (seedCase.seeded) {
 				await expect(heatmapRegion(page)).toBeVisible();
 			}
 
-			const loadedFonts = await page.evaluate(() =>
-				[...document.fonts]
-					.filter((font) => font.status === 'loaded')
-					.map((font) => font.family.replaceAll('"', ''))
-			);
-			expect(loadedFonts).toContain('Geist Variable');
-			expect(loadedFonts).toContain('Rubik Variable');
+			await expect
+				.poll(() =>
+					page.evaluate(() =>
+						[...document.fonts]
+							.filter((font) => font.status === 'loaded')
+							.map((font) => font.family.replaceAll('"', ''))
+					)
+				)
+				.toEqual(expect.arrayContaining(['Geist Variable', 'Rubik Variable']));
+			await page.evaluate(() => document.fonts.ready);
 			expect(await readClsReport(page)).toEqual({ cls: 0, shifts: [] });
 			await context.close();
 		});
