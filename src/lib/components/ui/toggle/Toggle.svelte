@@ -2,19 +2,19 @@
 	import { cva, type VariantProps } from 'class-variance-authority';
 
 	export const toggleVariants = cva(
-		"group/toggle inline-flex items-center justify-center gap-1 rounded-md text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 aria-pressed:text-background aria-pressed:hover:text-background dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+		"group/toggle inline-flex items-center justify-center gap-1 rounded-md text-sm font-medium whitespace-nowrap transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
 		{
 			variants: {
 				variant: {
 					default:
-						'bg-transparent aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:hover:bg-foreground/90',
+						'bg-transparent aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90 aria-pressed:hover:text-background',
 					outline:
-						'border border-input bg-transparent shadow-xs hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:hover:bg-foreground/90',
-					pill: 'h-10 border border-input bg-transparent px-3 shadow-xs hover:bg-muted active:translate-y-px aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:hover:bg-foreground/90 sm:h-8 sm:px-2.5 pointer-coarse:h-11',
+						'border border-input bg-transparent shadow-xs hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90 aria-pressed:hover:text-background',
+					pill: 'relative h-8 min-w-6 flex-auto rounded-sm border border-transparent bg-transparent px-0.5 text-2xs text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-transparent hover:text-foreground aria-pressed:border-foreground/60 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:hover:bg-background sm:text-xs lg:flex-none lg:px-2.5 lg:text-sm',
 					'pill-absent':
-						'h-10 border border-dashed border-input bg-transparent px-3 shadow-xs hover:bg-muted active:translate-y-px aria-pressed:border-foreground/75 aria-pressed:bg-foreground/75 aria-pressed:hover:bg-foreground/65 sm:h-8 sm:px-2.5 pointer-coarse:h-11',
+						'relative h-8 min-w-6 flex-auto rounded-sm border border-transparent bg-transparent px-0.5 text-2xs text-muted-foreground tabular-nums after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-transparent hover:text-foreground aria-pressed:border-dashed aria-pressed:border-foreground/60 aria-pressed:bg-transparent aria-pressed:text-muted-foreground aria-pressed:hover:bg-transparent sm:text-xs lg:flex-none lg:px-2.5 lg:text-sm',
 					segment:
-						'h-8 min-w-8 border border-input bg-transparent px-2 shadow-xs hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:hover:bg-foreground/90'
+						'h-8 min-w-8 border border-input bg-transparent px-2 shadow-xs hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90 aria-pressed:hover:text-background'
 				},
 				size: {
 					default: 'h-9 min-w-9 px-2.5',
@@ -67,6 +67,7 @@
 
 <TogglePrimitive
 	bind:pressed
+	data-slot="toggle"
 	class={cn(toggleVariants({ variant, size: resolvedSize }), className)}
 	{...rest}
 >

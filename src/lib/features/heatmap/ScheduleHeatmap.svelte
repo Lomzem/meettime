@@ -1,23 +1,25 @@
 <script lang="ts">
-	import { cn } from '$lib/components/ui/cn';
 	import type { ScheduleDataset } from '$lib/features/schedule';
 	import type { TimeFormat } from '$lib/features/session';
-	import { formatTimeLabel, getVisibleTimeIndexes, heatClass } from './heatmap';
+	import {
+		formatTimeLabel,
+		getVisibleTimeIndexes,
+		HEAT_SWATCH_CLASSES,
+		heatClass
+	} from './heatmap';
 
 	let {
 		dataset,
 		totals,
 		unfilteredTotals,
 		visibleDayCount,
-		timeFormat,
-		reveal
+		timeFormat
 	}: {
 		readonly dataset: ScheduleDataset;
 		readonly totals: ReadonlyArray<ReadonlyArray<number>>;
 		readonly unfilteredTotals: ReadonlyArray<ReadonlyArray<number>>;
 		readonly visibleDayCount: number;
 		readonly timeFormat: TimeFormat;
-		readonly reveal: boolean;
 	} = $props();
 
 	const visibleDays = $derived(dataset.days.slice(0, visibleDayCount));
@@ -28,6 +30,7 @@
 	const rows = $derived(
 		visibleTimeIndexes.map((timeIndex) => ({
 			key: dataset.times[timeIndex],
+			isFullHour: dataset.times[timeIndex].endsWith(':00'),
 			time: formatTimeLabel(dataset.times[timeIndex], timeFormat),
 			cells: visibleDays.map((day, dayIndex) => ({
 				day,
@@ -37,10 +40,7 @@
 	);
 </script>
 
-<section
-	aria-label="Enrollment by day and time"
-	class={cn('flex min-w-0 flex-col gap-1.5', reveal && 'heatmap-enter')}
->
+<section aria-label="Enrollment by day and time" class="flex min-w-0 flex-col gap-1.5">
 	<div class="flex min-h-5 items-center justify-end">
 		{#if maximum > 0}
 			<div
@@ -52,11 +52,9 @@
 				<span aria-hidden="true">Enrollment</span>
 				<span aria-hidden="true" class="tabular-nums">0</span>
 				<span aria-hidden="true" class="flex overflow-hidden rounded-sm border">
-					<span class="h-3 w-4 bg-muted"></span>
-					<span class="h-3 w-4 bg-chart-1/15"></span>
-					<span class="h-3 w-4 bg-chart-1/30"></span>
-					<span class="h-3 w-4 bg-chart-1/50"></span>
-					<span class="h-3 w-4 bg-chart-1"></span>
+					{#each HEAT_SWATCH_CLASSES as swatchClass (swatchClass)}
+						<span class={['h-3 w-4', swatchClass]}></span>
+					{/each}
 				</span>
 				<span aria-hidden="true" class="tabular-nums">{maximum}</span>
 			</div>
@@ -65,7 +63,7 @@
 		{/if}
 	</div>
 
-	<div class="rounded-lg border bg-card text-card-foreground">
+	<div class="rounded-md border bg-card text-card-foreground">
 		<table
 			aria-describedby={maximum > 0 ? 'enrollment-legend' : undefined}
 			class="w-full table-fixed border-collapse text-center text-xs sm:text-sm"
@@ -74,7 +72,7 @@
 				Enrollment by day and time
 			</caption>
 			<colgroup>
-				<col class="w-16 sm:w-20" />
+				<col class="w-16 sm:w-24" />
 				{#each visibleDays as day (day)}
 					<col />
 				{/each}
@@ -92,27 +90,33 @@
 							scope="col"
 							class="sticky top-0 z-10 border-b bg-card px-0.5 py-1.5 font-medium sm:px-3 sm:py-2"
 						>
-							<span class="sm:hidden" aria-hidden="true">{day.slice(0, 3)}</span>
-							<span class="sr-only sm:not-sr-only sm:inline">{day}</span>
+							<span class="lg:hidden" aria-hidden="true">{day.slice(0, 3)}</span>
+							<span class="sr-only lg:not-sr-only lg:inline">{day}</span>
 						</th>
 					{/each}
 				</tr>
 			</thead>
 			<tbody>
 				{#each rows as row (row.key)}
-					<tr>
+					<tr class="group/row">
 						<th
 							scope="row"
-							class="border-t px-0.5 py-1.5 text-left text-2xs leading-tight font-normal whitespace-nowrap tabular-nums sm:px-3 sm:py-2 sm:text-sm"
+							class={[
+								'border-t px-0.5 py-1 text-left text-2xs leading-tight whitespace-nowrap tabular-nums sm:px-3 sm:py-1.5 sm:text-sm pointer-fine:group-hover/row:bg-muted/60',
+								row.isFullHour
+									? 'border-border font-medium text-foreground'
+									: 'border-border/45 font-normal text-muted-foreground'
+							]}
 						>
 							{row.time}
 						</th>
 						{#each row.cells as cell (cell.day)}
 							<td
-								class={cn(
-									'border-t px-0.5 py-1.5 text-xs font-medium tabular-nums transition-colors duration-150 sm:p-2 sm:text-sm',
+								class={[
+									'border-t px-0.5 py-1 text-xs font-medium tabular-nums sm:px-2 sm:py-1.5 sm:text-sm',
+									row.isFullHour ? 'border-border' : 'border-border/45',
 									heatClass(cell.value, maximum)
-								)}
+								]}
 							>
 								<span class="sr-only">{cell.day} at {row.time}:{' '}</span>{cell.value}
 							</td>

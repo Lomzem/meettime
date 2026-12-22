@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTimeLabel, getVisibleTimeIndexes, heatClass } from './heatmap';
+import { formatTimeLabel, getVisibleTimeIndexes, HEAT_SWATCH_CLASSES, heatClass } from './heatmap';
 
 describe('formatTimeLabel', () => {
 	it.each([
@@ -45,12 +45,24 @@ describe('getVisibleTimeIndexes', () => {
 });
 
 describe('heatClass', () => {
-	it('maps ratios onto muted and chart intensity classes', () => {
-		expect(heatClass(0, 100)).toContain('bg-muted');
-		expect(heatClass(10, 0)).toContain('bg-muted');
+	it('maps ratios onto unfilled card zero tier and chart intensity classes', () => {
+		expect(heatClass(0, 100)).toBe('bg-card text-muted-foreground');
+		expect(heatClass(10, 0)).toBe('bg-card text-muted-foreground');
 		expect(heatClass(20, 100)).toContain('bg-chart-1/15');
 		expect(heatClass(40, 100)).toContain('bg-chart-1/30');
 		expect(heatClass(80, 100)).toContain('bg-chart-1/50');
 		expect(heatClass(81, 100)).toBe('bg-chart-1 text-primary-foreground');
+	});
+
+	it('keeps legend swatch backgrounds synchronized with each intensity tier', () => {
+		const tierBackgrounds = [
+			heatClass(0, 100),
+			heatClass(20, 100),
+			heatClass(40, 100),
+			heatClass(80, 100),
+			heatClass(100, 100)
+		].map((classes) => classes.split(' ')[0]);
+
+		expect(HEAT_SWATCH_CLASSES).toEqual(tierBackgrounds);
 	});
 });

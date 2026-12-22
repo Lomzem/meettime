@@ -80,6 +80,17 @@ const unexpectedLayoutShift = extract((state) => {
 	return tracker.total;
 });
 
+const openPopoverExceedsViewport = extract((state) => {
+	const popovers = [
+		...state.document.querySelectorAll('[data-slot="popover-content"][data-open]')
+	].filter((el) => {
+		if (el.hasAttribute('data-closed')) return false;
+		const rect = el.getBoundingClientRect();
+		return rect.width > 0 && rect.height > 0;
+	});
+	return popovers.some((el) => el.getBoundingClientRect().bottom > state.window.innerHeight + 1);
+});
+
 export const noHorizontalOverflow = always(() => !hasHorizontalOverflow.current);
 
 export const headingPresent = always(() => headingText.current.includes('Chico State'));
@@ -91,3 +102,5 @@ export const heatmapMatchesSelection = always(
 );
 
 export const noUnexpectedLayoutShift = always(() => unexpectedLayoutShift.current === 0);
+
+export const popoverFitsViewport = always(() => !openPopoverExceedsViewport.current);

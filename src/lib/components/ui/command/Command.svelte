@@ -21,7 +21,7 @@
 	bind:query
 	bind:value
 	class={cn(
-		'flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground',
+		'flex min-h-0 w-full flex-col overflow-hidden rounded-md bg-popover text-popover-foreground',
 		className
 	)}
 	{...rest}

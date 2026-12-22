@@ -1,5 +1,15 @@
 import type { TimeFormat } from '$lib/features/session';
 
+const HEAT_TIERS = [
+	{ swatch: 'bg-card', cell: 'bg-card text-muted-foreground' },
+	{ swatch: 'bg-chart-1/15', cell: 'bg-chart-1/15 text-foreground' },
+	{ swatch: 'bg-chart-1/30', cell: 'bg-chart-1/30 text-foreground' },
+	{ swatch: 'bg-chart-1/50', cell: 'bg-chart-1/50 text-foreground' },
+	{ swatch: 'bg-chart-1', cell: 'bg-chart-1 text-primary-foreground' }
+] as const;
+
+export const HEAT_SWATCH_CLASSES: readonly string[] = HEAT_TIERS.map((tier) => tier.swatch);
+
 export function formatTimeLabel(time: string, format: TimeFormat): string {
 	if (format === '24h') return time;
 	const [hours, minutes] = time.split(':').map(Number);
@@ -23,10 +33,10 @@ export function getVisibleTimeIndexes(
 }
 
 export function heatClass(value: number, maximum: number): string {
-	if (value === 0 || maximum === 0) return 'bg-muted text-muted-foreground';
+	if (value === 0 || maximum === 0) return HEAT_TIERS[0].cell;
 	const ratio = value / maximum;
-	if (ratio <= 0.2) return 'bg-chart-1/15 text-foreground';
-	if (ratio <= 0.4) return 'bg-chart-1/30 text-foreground';
-	if (ratio <= 0.8) return 'bg-chart-1/50 text-foreground';
-	return 'bg-chart-1 text-primary-foreground';
+	if (ratio <= 0.2) return HEAT_TIERS[1].cell;
+	if (ratio <= 0.4) return HEAT_TIERS[2].cell;
+	if (ratio <= 0.8) return HEAT_TIERS[3].cell;
+	return HEAT_TIERS[4].cell;
 }

@@ -19,9 +19,9 @@
 	} = $props();
 </script>
 
-<div data-slot="command-input-wrapper" class="border-b p-1.5">
+<div data-slot="command-input-wrapper" class="shrink-0 border-b p-1.5">
 	<div
-		class="flex h-9 items-center gap-2 rounded-lg border border-input/50 bg-input/20 px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+		class="flex h-9 items-center gap-2 rounded-md border border-input/50 bg-input/20 px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
 	>
 		<SearchIcon class="size-4 shrink-0 opacity-50" aria-hidden="true" />
 		<CommandInputPrimitive
@@ -36,7 +36,13 @@
 			{...rest}
 		>
 			{#snippet render({ props })}
-				<input bind:this={ref} {...props} />
+				<input
+					bind:this={ref}
+					autocapitalize="none"
+					autocorrect="off"
+					spellcheck={false}
+					{...props}
+				/>
 			{/snippet}
 		</CommandInputPrimitive>
 		{@render endAdornment?.()}

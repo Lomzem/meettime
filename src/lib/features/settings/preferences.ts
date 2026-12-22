@@ -55,15 +55,25 @@ export function readPreferences(storage?: Storage): Effect.Effect<Preferences> {
 	});
 }
 
-export function writePreferences(
-	preferences: Preferences,
+export function writeTimeFormat(
+	timeFormat: TimeFormat,
 	storage?: Storage
 ): Effect.Effect<void, StorageError> {
-	return Effect.gen(function* () {
-		yield* setStorageItem(TIME_FORMAT_KEY, preferences.timeFormat, storage);
-		yield* setStorageItem(ANIMATIONS_KEY, preferences.animationsEnabled ? 'on' : 'off', storage);
-		yield* setStorageItem(WEEKENDS_KEY, preferences.showWeekends ? 'on' : 'off', storage);
-	});
+	return setStorageItem(TIME_FORMAT_KEY, timeFormat, storage);
+}
+
+export function writeAnimationsEnabled(
+	animationsEnabled: boolean,
+	storage?: Storage
+): Effect.Effect<void, StorageError> {
+	return setStorageItem(ANIMATIONS_KEY, animationsEnabled ? 'on' : 'off', storage);
+}
+
+export function writeShowWeekends(
+	showWeekends: boolean,
+	storage?: Storage
+): Effect.Effect<void, StorageError> {
+	return setStorageItem(WEEKENDS_KEY, showWeekends ? 'on' : 'off', storage);
 }
 
 export function applyAnimationsToDocument(animationsEnabled: boolean): void {

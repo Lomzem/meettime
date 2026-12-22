@@ -36,13 +36,19 @@
 		)
 	);
 
+	async function restoreFocusIfLost(): Promise<void> {
+		await tick();
+		if (document.activeElement === document.body) {
+			(allButtonEl ?? getFallbackFocusEl())?.focus({ preventScroll: true });
+		}
+	}
+
 	async function handleClearLevels(): Promise<void> {
 		if (selectedLevels.length === 0) return;
 		const shouldRestoreFocus = availableLevels.length <= 1;
 		onClearLevels();
 		if (shouldRestoreFocus) {
-			await tick();
-			(allButtonEl ?? getFallbackFocusEl())?.focus();
+			await restoreFocusIfLost();
 		}
 	}
 
@@ -55,14 +61,17 @@
 			wasPressed && (wasAbsent || (availableLevels.length <= 1 && selectedLevels.length === 1));
 		onToggleLevel(level);
 		if (shouldRestoreFocus) {
-			await tick();
-			(allButtonEl ?? getFallbackFocusEl())?.focus();
+			await restoreFocusIfLost();
 		}
 	}
 </script>
 
 {#if shouldShow}
-	<div role="group" aria-label="Course level" class="flex flex-wrap gap-1.5">
+	<div
+		role="group"
+		aria-label="Course level"
+		class="flex min-h-9 w-full flex-wrap items-center gap-x-0.5 gap-y-2 rounded-md bg-muted p-0.5 lg:w-fit"
+	>
 		<Toggle
 			bind:ref={allButtonEl}
 			variant="pill"

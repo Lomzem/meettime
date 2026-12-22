@@ -54,10 +54,11 @@ export function decodeSelectedCodesJson(raw: string | null): Effect.Effect<reado
 	}).pipe(Effect.catch(() => Effect.succeed([] as readonly string[])));
 }
 
-export function readStoredSelectedCodes(storage?: Storage): Effect.Effect<readonly string[]> {
+export function readStoredSelectedCodes(
+	storage?: Storage
+): Effect.Effect<readonly string[], StorageError> {
 	return getStorageItem(SELECTED_SUBJECTS_KEY, storage).pipe(
-		Effect.flatMap(decodeSelectedCodesJson),
-		Effect.catch(() => Effect.succeed([] as readonly string[]))
+		Effect.flatMap(decodeSelectedCodesJson)
 	);
 }
 
@@ -83,10 +84,11 @@ export function decodeSelectedLevelsJson(
 	}).pipe(Effect.catch(() => Effect.succeed([] as readonly CourseLevel[])));
 }
 
-export function readStoredSelectedLevels(storage?: Storage): Effect.Effect<readonly CourseLevel[]> {
+export function readStoredSelectedLevels(
+	storage?: Storage
+): Effect.Effect<readonly CourseLevel[], StorageError> {
 	return getStorageItem(SELECTED_LEVELS_KEY, storage).pipe(
-		Effect.flatMap(decodeSelectedLevelsJson),
-		Effect.catch(() => Effect.succeed([] as readonly CourseLevel[]))
+		Effect.flatMap(decodeSelectedLevelsJson)
 	);
 }
 

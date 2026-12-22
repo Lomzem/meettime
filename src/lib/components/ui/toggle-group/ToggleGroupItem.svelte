@@ -29,6 +29,7 @@
 </script>
 
 <TogglePrimitive
+	data-slot="toggle"
 	data-variant={resolvedVariant}
 	data-size={resolvedSize}
 	data-spacing={resolvedSpacing}

@@ -24,15 +24,14 @@
 		visibleSelectedCodes,
 		type Overlay
 	} from '$lib/features/session';
-	import { createSettingsController, SettingsDialog } from '$lib/features/settings';
+	import {
+		createSettingsController,
+		preloadSettingsDialog,
+		SettingsDialog
+	} from '$lib/features/settings';
 	import { SubjectPicker } from '$lib/features/subject-picker';
 
-	const HEATMAP_REVEAL_MS = 180;
-
-	let revealHeatmap = $state(false);
-	let hasRevealedHeatmap = false;
 	let restoreFocusAfterRetry = false;
-	let revealTimer: number | null = null;
 	let pickerTriggerEl = $state<HTMLButtonElement | null>(null);
 	let settingsTriggerEl = $state<HTMLButtonElement | null>(null);
 
@@ -58,10 +57,6 @@
 		return () => {
 			stopClient();
 			stopSettings();
-			if (revealTimer !== null) {
-				window.clearTimeout(revealTimer);
-				revealTimer = null;
-			}
 		};
 	});
 
@@ -103,21 +98,6 @@
 	}
 
 	function handleToggleSubject(code: string): void {
-		const isAddingFirst =
-			visibleCodes.length === 0 &&
-			!client.state.selectedCodes.includes(code) &&
-			!hasRevealedHeatmap;
-		if (isAddingFirst) {
-			hasRevealedHeatmap = true;
-			revealHeatmap = true;
-			if (revealTimer !== null) {
-				window.clearTimeout(revealTimer);
-			}
-			revealTimer = window.setTimeout(() => {
-				revealHeatmap = false;
-				revealTimer = null;
-			}, HEATMAP_REVEAL_MS);
-		}
 		client.dispatch((current) => toggleSubject(current, code));
 	}
 
@@ -139,7 +119,9 @@
 	}
 </script>
 
-<main class="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-4 px-3 py-4 sm:px-6 sm:py-6">
+<div
+	class="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-3 px-3 py-4 sm:gap-4 sm:px-6 sm:py-6"
+>
 	<header class="flex items-center justify-between gap-3 border-b pb-3">
 		<h1 class="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
 			Chico State <span class="text-primary">Meettime</span>
@@ -148,7 +130,10 @@
 			bind:ref={settingsTriggerEl}
 			variant="icon-trigger"
 			aria-label="Settings"
+			aria-haspopup="dialog"
 			title="Settings"
+			onpointerenter={preloadSettingsDialog}
+			onfocus={preloadSettingsDialog}
 			onclick={() => handleOverlayOpenChange('settings', true)}
 		>
 			<SettingsIcon aria-hidden="true" />
@@ -162,56 +147,59 @@
 		{settings}
 	/>
 
-	{#if client.state.load._tag === 'Failed'}
-		<div
-			role="alert"
-			class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive"
-		>
-			<span>Schedule unavailable</span>
-			<Button variant="outline" size="sm" onclick={handleRetry}>Retry</Button>
-		</div>
-	{/if}
-
-	{#if client.state.load._tag === 'Loading'}
-		<section class="flex flex-col gap-3 rounded-lg border bg-card p-3">
-			<Button variant="trigger" disabled>
-				<span>Loading…</span>
-				<ChevronsUpDownIcon class="size-4 text-muted-foreground" aria-hidden="true" />
-			</Button>
-		</section>
-	{/if}
-
-	{#if dataset}
-		<SubjectPicker
-			subjects={dataset.subjects}
-			selectedCodes={visibleCodes}
-			open={client.state.overlay === 'picker'}
-			onOpenChange={(nextOpen) => handleOverlayOpenChange('picker', nextOpen)}
-			onToggleSubject={handleToggleSubject}
-			onClearAll={handleClearAll}
-			bind:triggerEl={pickerTriggerEl}
-		>
-			<LevelFilter
-				hasSelectedSubjects={visibleCodes.length > 0}
-				{availableLevels}
-				selectedLevels={client.state.selectedLevels}
-				onToggleLevel={handleToggleLevel}
-				onClearLevels={handleClearLevels}
-				getFallbackFocusEl={() => pickerTriggerEl}
-			/>
-		</SubjectPicker>
-
-		{#if visibleCodes.length > 0}
-			<ScheduleHeatmap
-				{dataset}
-				{totals}
-				{unfilteredTotals}
-				{visibleDayCount}
-				timeFormat={settings.timeFormat}
-				reveal={revealHeatmap}
-			/>
+	<main class="flex flex-1 flex-col gap-3 sm:gap-4">
+		{#if client.state.load._tag === 'Failed'}
+			<div
+				role="alert"
+				class="flex min-h-9 flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-px text-sm text-destructive"
+			>
+				<span>Schedule unavailable</span>
+				<Button variant="outline" size="sm" onclick={handleRetry}>Retry</Button>
+			</div>
 		{/if}
-	{/if}
+
+		{#if client.state.load._tag === 'Loading'}
+			<section class="flex flex-col gap-2" aria-busy="true">
+				<div class="flex items-center gap-2">
+					<Button variant="trigger" disabled>
+						<span>Loading…</span>
+						<ChevronsUpDownIcon class="size-4 text-muted-foreground" aria-hidden="true" />
+					</Button>
+				</div>
+			</section>
+		{/if}
+
+		{#if dataset}
+			<SubjectPicker
+				subjects={dataset.subjects}
+				selectedCodes={visibleCodes}
+				open={client.state.overlay === 'picker'}
+				onOpenChange={(nextOpen) => handleOverlayOpenChange('picker', nextOpen)}
+				onToggleSubject={handleToggleSubject}
+				onClearAll={handleClearAll}
+				bind:triggerEl={pickerTriggerEl}
+			>
+				<LevelFilter
+					hasSelectedSubjects={visibleCodes.length > 0}
+					{availableLevels}
+					selectedLevels={client.state.selectedLevels}
+					onToggleLevel={handleToggleLevel}
+					onClearLevels={handleClearLevels}
+					getFallbackFocusEl={() => pickerTriggerEl}
+				/>
+			</SubjectPicker>
+
+			{#if visibleCodes.length > 0}
+				<ScheduleHeatmap
+					{dataset}
+					{totals}
+					{unfilteredTotals}
+					{visibleDayCount}
+					timeFormat={settings.timeFormat}
+				/>
+			{/if}
+		{/if}
+	</main>
 
 	{#if client.state.load._tag !== 'Loading' || client.state.selectedCodes.length === 0}
 		<footer
@@ -226,4 +214,4 @@
 			</a>
 		</footer>
 	{/if}
-</main>
+</div>

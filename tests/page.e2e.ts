@@ -297,18 +297,20 @@ test.describe('initial document preload and CLS', () => {
 
 			await page.goto('./');
 			await ready(page);
-			await page.evaluate(() => document.fonts.ready);
 			if (seedCase.seeded) {
 				await expect(heatmapRegion(page)).toBeVisible();
 			}
 
-			const loadedFonts = await page.evaluate(() =>
-				[...document.fonts]
-					.filter((font) => font.status === 'loaded')
-					.map((font) => font.family.replaceAll('"', ''))
-			);
-			expect(loadedFonts).toContain('Geist Variable');
-			expect(loadedFonts).toContain('Rubik Variable');
+			await expect
+				.poll(() =>
+					page.evaluate(() =>
+						[...document.fonts]
+							.filter((font) => font.status === 'loaded')
+							.map((font) => font.family.replaceAll('"', ''))
+					)
+				)
+				.toEqual(expect.arrayContaining(['Geist Variable', 'Rubik Variable']));
+			await page.evaluate(() => document.fonts.ready);
 			expect(await readClsReport(page)).toEqual({ cls: 0, shifts: [] });
 			await context.close();
 		});
@@ -340,7 +342,7 @@ test.describe('meettime app', () => {
 		await expect(github).toHaveAttribute('href', 'https://github.com/Lomzem/meettime');
 		await expect(github).not.toHaveAttribute('target', '_blank');
 
-		await selectSubjects(page, ['Computer Science (CSCI)']);
+		await selectSubjects(page, ['Computer Science CSCI']);
 		const legend = page.getByRole('img', { name: 'Enrollment: 0 to 90' });
 		await expect(legend).toBeVisible();
 		await expect(legend).toContainText('Enrollment');
@@ -382,11 +384,11 @@ test.describe('meettime app', () => {
 	}) => {
 		await expect(levelGroup(page)).toHaveCount(0);
 
-		await selectSubjects(page, ['Agriculture (AGRI)']);
+		await selectSubjects(page, ['Agriculture AGRI']);
 		await expect(levelGroup(page)).toHaveCount(0);
 		await page.getByRole('button', { name: 'Clear selected subjects' }).click();
 
-		await selectSubjects(page, ['Independent Study (INST)']);
+		await selectSubjects(page, ['Independent Study INST']);
 		await expect(heatmapRegion(page)).toBeVisible();
 		await expect(levelGroup(page)).toHaveCount(0);
 		await expect(page.locator('#enrollment-legend')).toHaveCount(0);
@@ -396,7 +398,7 @@ test.describe('meettime app', () => {
 		);
 		await page.getByRole('button', { name: 'Clear selected subjects' }).click();
 
-		await selectSubjects(page, ['Computer Science (CSCI)']);
+		await selectSubjects(page, ['Computer Science CSCI']);
 		const levels = levelGroup(page);
 		await expect(levels).toBeVisible();
 		const pillNames = await levels.getByRole('button').allTextContents();
@@ -461,11 +463,11 @@ test.describe('meettime app', () => {
 	test('active-but-absent level pills keep geometry stable and restore focus on dismissal', async ({
 		page
 	}) => {
-		await selectSubjects(page, ['Computer Science (CSCI)']);
+		await selectSubjects(page, ['Computer Science CSCI']);
 		const levels = levelGroup(page);
 		await levels.getByRole('button', { name: '600s' }).click();
 
-		await selectSubjects(page, ['Mathematics (MATH)']);
+		await selectSubjects(page, ['Mathematics MATH']);
 		await page.getByRole('button', { name: 'Remove Computer Science' }).click();
 
 		const absentPill = levels.getByRole('button', { name: '600s' });
@@ -520,7 +522,7 @@ test.describe('meettime app', () => {
 	test('level persistence uses canonical order, tolerates invalid data, survives chip removal, and clears with Clear', async ({
 		page
 	}) => {
-		await selectSubjects(page, ['Computer Science (CSCI)', 'Mathematics (MATH)']);
+		await selectSubjects(page, ['Computer Science CSCI', 'Mathematics MATH']);
 		const levels = levelGroup(page);
 		await levels.getByRole('button', { name: '300s' }).click();
 		await levels.getByRole('button', { name: '100s' }).click();
@@ -797,7 +799,7 @@ test.describe('meettime app', () => {
 		await ready(secondPage);
 		await expect(heatmapRegion(secondPage)).toBeHidden();
 
-		await selectSubjects(page, ['Computer Science (CSCI)']);
+		await selectSubjects(page, ['Computer Science CSCI']);
 		await expect(subjectTrigger(secondPage)).toHaveAccessibleName('Subjects 1');
 		await expect(heatmapRegion(secondPage)).toBeVisible();
 		await expect(levelGroup(secondPage)).toBeVisible();
@@ -820,7 +822,7 @@ test.describe('meettime app', () => {
 		await expect(heatmapRegion(secondPage)).toBeHidden();
 		await expect(levelGroup(secondPage)).toHaveCount(0);
 
-		await selectSubjects(secondPage, ['Computer Science (CSCI)']);
+		await selectSubjects(secondPage, ['Computer Science CSCI']);
 		await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects 1');
 		await expect(levelGroup(page).getByRole('button', { name: 'All' })).toHaveAttribute(
 			'aria-pressed',
@@ -845,6 +847,9 @@ test.describe('meettime app', () => {
 		const alert = page.getByRole('alert');
 		await expect(alert).toBeVisible();
 		await expect(alert).toContainText('Schedule unavailable');
+		const alertBox = await alert.boundingBox();
+		expect(alertBox).not.toBeNull();
+		expect(Math.round(alertBox!.height)).toBe(36);
 
 		await alert.getByRole('button', { name: 'Retry' }).click();
 		await ready(page);
@@ -870,7 +875,7 @@ test.describe('meettime app', () => {
 		await page.reload();
 		await ready(page);
 
-		await selectSubjects(page, ['Computer Science (CSCI)']);
+		await selectSubjects(page, ['Computer Science CSCI']);
 		await expect(heatmapRegion(page)).toBeVisible();
 		await levelGroup(page).getByRole('button', { name: '100s' }).click();
 		await expect(levelGroup(page).getByRole('button', { name: '100s' })).toHaveAttribute(
@@ -900,10 +905,412 @@ test.describe('meettime app', () => {
 	test('reduced motion suppresses feature animation', async ({ page }) => {
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await selectFirstSubject(page);
-		const duration = await heatmapRegion(page).evaluate(
-			(element) => getComputedStyle(element).animationDuration
-		);
-		expect(Number.parseFloat(duration)).toBeLessThanOrEqual(0.001);
+		const chip = page.locator('[aria-label="Selected subjects"] [data-slot="badge"]').first();
+		await expect(chip).toBeVisible();
+		const animation = await chip.evaluate((element) => ({
+			name: getComputedStyle(element).animationName,
+			duration: getComputedStyle(element).animationDuration
+		}));
+		expect(animation.name).toBe('chip-enter');
+		expect(Number.parseFloat(animation.duration)).toBeLessThanOrEqual(0.001);
+	});
+
+	test('nine course levels fit on one row at 360px+ and wrap cleanly to two rows at 320px', async ({
+		page
+	}) => {
+		const allLevels = ['<100', '100', '200', '300', '400', '500', '600', 'other'] as const;
+		await page.route('**/schedule.json*', async (route) => {
+			const response = await route.fetch();
+			const payload = (await response.json()) as {
+				subjects: Array<{
+					code: string;
+					label: string;
+					levels: Record<string, number[][]>;
+				}>;
+			};
+			const subjects = payload.subjects.map((subject) => {
+				if (subject.code !== 'CSCI') return subject;
+				const template = subject.levels['100'];
+				const levels: Record<string, number[][]> = {};
+				for (const level of allLevels) {
+					levels[level] = subject.levels[level] ?? template;
+				}
+				return { ...subject, levels };
+			});
+			await route.fulfill({ response, json: { ...payload, subjects } });
+		});
+
+		await page.goto('./');
+		await ready(page);
+		await selectSubjects(page, ['Computer Science CSCI']);
+
+		const levels = levelGroup(page);
+		const buttons = levels.getByRole('button');
+		await expect(buttons).toHaveCount(9);
+
+		const measureRows = () =>
+			buttons.evaluateAll((elements) => {
+				const tops = elements.map((element) => element.getBoundingClientRect().top);
+				const rows: number[] = [];
+				for (const top of tops) {
+					if (!rows.some((rowTop) => Math.abs(rowTop - top) <= 1)) {
+						rows.push(top);
+					}
+				}
+				return {
+					rowCount: rows.length,
+					topSpread: Math.max(...tops) - Math.min(...tops),
+					scrollWidth: document.documentElement.scrollWidth,
+					innerWidth: window.innerWidth
+				};
+			});
+
+		for (const viewport of [
+			{ width: 360, height: 800 },
+			{ width: 390, height: 844 },
+			{ width: 1024, height: 800 }
+		]) {
+			await page.setViewportSize(viewport);
+			const layout = await measureRows();
+			expect(layout.rowCount).toBe(1);
+			expect(layout.topSpread).toBeLessThanOrEqual(1);
+			expect(layout.scrollWidth).toBeLessThanOrEqual(layout.innerWidth);
+		}
+
+		await page.setViewportSize({ width: 320, height: 640 });
+		const narrowLayout = await measureRows();
+		expect(narrowLayout.rowCount).toBe(2);
+		expect(narrowLayout.scrollWidth).toBeLessThanOrEqual(narrowLayout.innerWidth);
+	});
+
+	test('mobile picker touch scroll does not select subjects and reaches the final option inside the viewport', async ({
+		browser
+	}) => {
+		for (const viewport of [
+			{ width: 844, height: 390 },
+			{ width: 390, height: 320 }
+		]) {
+			const context = await browser.newContext({ viewport, hasTouch: true });
+			const page = await context.newPage();
+			await page.goto('./');
+			await ready(page);
+
+			await subjectTrigger(page).click();
+			const popover = page.locator('[data-slot="popover-content"]');
+			const listbox = page.getByRole('listbox', { name: 'Subjects' });
+			const options = page.getByRole('option');
+			await expect(popover).toBeVisible();
+			await expect(options.first()).toBeVisible();
+
+			const popoverBox = await popover.boundingBox();
+			const listBox = await listbox.boundingBox();
+			expect(popoverBox).not.toBeNull();
+			expect(listBox).not.toBeNull();
+			expect(popoverBox!.y + popoverBox!.height).toBeLessThanOrEqual(viewport.height);
+
+			const cdp = await context.newCDPSession(page);
+			const touchX = Math.round(listBox!.x + listBox!.width / 2);
+			const startY = Math.round(listBox!.y + listBox!.height * 0.8);
+			const endY = Math.round(listBox!.y + listBox!.height * 0.2);
+
+			await cdp.send('Input.dispatchTouchEvent', {
+				type: 'touchStart',
+				touchPoints: [{ x: touchX, y: startY, id: 1 }]
+			});
+			for (let step = 1; step <= 6; step += 1) {
+				const y = Math.round(startY + ((endY - startY) * step) / 6);
+				await cdp.send('Input.dispatchTouchEvent', {
+					type: 'touchMove',
+					touchPoints: [{ x: touchX, y, id: 1 }]
+				});
+			}
+			await cdp.send('Input.dispatchTouchEvent', {
+				type: 'touchEnd',
+				touchPoints: []
+			});
+
+			const scrollTop = await listbox.evaluate((element) => element.scrollTop);
+			expect(scrollTop).toBeGreaterThan(0);
+			await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects');
+			await expect(page.locator('[aria-label="Selected subjects"]')).toHaveCount(0);
+
+			await listbox.evaluate((element) => {
+				element.scrollTop = element.scrollHeight;
+			});
+			const lastOptionBox = await options.last().boundingBox();
+			expect(lastOptionBox).not.toBeNull();
+			expect(lastOptionBox!.y + lastOptionBox!.height).toBeLessThanOrEqual(viewport.height);
+
+			await context.close();
+		}
+	});
+
+	test('open popover keeps anchor geometry stable, locks scroll with zero CLS, and dismisses on first outside tap', async ({
+		browser
+	}) => {
+		const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+		const page = await context.newPage();
+		await installClsObserver(page);
+		await page.goto('./');
+		await ready(page);
+
+		await subjectTrigger(page).click();
+		const popover = page.locator('[data-slot="popover-content"]');
+		const options = page.getByRole('option');
+		await expect(popover).toBeVisible();
+		await expect(options.first()).toBeVisible();
+
+		const initialBox = await popover.boundingBox();
+		expect(initialBox).not.toBeNull();
+
+		await options.nth(0).click();
+		const afterFirstBox = await popover.boundingBox();
+		expect(afterFirstBox).not.toBeNull();
+		expect(afterFirstBox!.width).toBe(initialBox!.width);
+		expect(afterFirstBox!.x).toBe(initialBox!.x);
+
+		await options.nth(1).click();
+		const afterSecondBox = await popover.boundingBox();
+		expect(afterSecondBox).not.toBeNull();
+		expect(afterSecondBox!.width).toBe(initialBox!.width);
+		expect(afterSecondBox!.x).toBe(initialBox!.x);
+
+		await page.mouse.move(10, 420);
+		await page.mouse.wheel(0, 600);
+		await page.waitForTimeout(100);
+		expect(await page.evaluate(() => window.scrollY)).toBe(0);
+		expect(await readClsReport(page)).toEqual({ cls: 0, shifts: [] });
+
+		const clearButton = page.getByRole('button', { name: 'Clear selected subjects' });
+		const clearBox = await clearButton.boundingBox();
+		expect(clearBox).not.toBeNull();
+		await page.mouse.click(clearBox!.x + clearBox!.width / 2, clearBox!.y + clearBox!.height / 2);
+		await expect(popover).toBeHidden();
+		await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects 2');
+
+		await clearButton.click();
+		await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects');
+		await expect(heatmapRegion(page)).toBeHidden();
+		expect(await readClsReport(page)).toEqual({ cls: 0, shifts: [] });
+
+		await context.close();
+	});
+
+	test('removing subject chips moves focus to the next chip and then to the Subjects trigger', async ({
+		page
+	}) => {
+		await selectSubjects(page, [
+			'Agricultural Business ABUS',
+			'Agriculture AGRI',
+			'Biological Sciences BIOL'
+		]);
+
+		await page.getByRole('button', { name: 'Remove Agriculture' }).click();
+		await expect(page.getByRole('button', { name: 'Remove Biological Sciences' })).toBeFocused();
+
+		await page.getByRole('button', { name: 'Remove Biological Sciences' }).click();
+		await expect(page.getByRole('button', { name: 'Remove Agricultural Business' })).toBeFocused();
+
+		await page.getByRole('button', { name: 'Remove Agricultural Business' }).click();
+		await expect(subjectTrigger(page)).toBeFocused();
+	});
+
+	test('search ranking and keyboard multi-select replace query after Enter', async ({ page }) => {
+		await page.keyboard.press('Control+K');
+		const input = page.getByPlaceholder('Search subjects…');
+		await expect(input).toBeFocused();
+
+		await page.keyboard.type('CSCI 101');
+		const options = page.getByRole('option');
+		await expect(options).toHaveCount(1);
+		await expect(options.first()).toHaveAccessibleName('Computer Science CSCI');
+
+		await page.keyboard.press('Enter');
+		await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects 1');
+		const selection = await input.evaluate((element: HTMLInputElement) => ({
+			start: element.selectionStart,
+			end: element.selectionEnd,
+			length: element.value.length
+		}));
+		expect(selection).toEqual({ start: 0, end: 8, length: 8 });
+
+		await page.keyboard.type('math');
+		await expect(input).toHaveValue('math');
+		await expect(options.first()).toHaveAccessibleName('Mathematics MATH');
+
+		await page.keyboard.press('Enter');
+		await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects 2');
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('button', { name: 'Remove Computer Science' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Remove Mathematics' })).toBeVisible();
+	});
+
+	test('top-level landmarks and lazy Settings dialog restore focus on Escape', async ({ page }) => {
+		await expect(page.getByRole('banner')).toHaveCount(1);
+		await expect(page.getByRole('main')).toHaveCount(1);
+		await expect(page.getByRole('contentinfo')).toHaveCount(1);
+		await expect(page.getByRole('main').locator('header, footer')).toHaveCount(0);
+
+		const settingsTrigger = page.getByRole('button', { name: 'Settings' });
+		await expect(settingsTrigger).toHaveAttribute('aria-haspopup', 'dialog');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+
+		await settingsTrigger.click();
+		const dialog = page.getByRole('dialog', { name: 'Settings' });
+		await expect(dialog).toBeVisible();
+
+		const timeSwitch = page.getByRole('switch', { name: '24-hour time' });
+		await expect(timeSwitch).not.toBeChecked();
+		await timeSwitch.click();
+		await expect(timeSwitch).toBeChecked();
+
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+		await expect(settingsTrigger).toBeFocused();
+	});
+
+	test('forced-colors mode distinguishes pressed pills and switch track vs thumb', async ({
+		page
+	}) => {
+		await page.emulateMedia({ forcedColors: 'active' });
+		await selectSubjects(page, ['Computer Science CSCI']);
+
+		const levels = levelGroup(page);
+		const pressedPill = levels.getByRole('button', { name: '100s' });
+		const unpressedPill = levels.getByRole('button', { name: '200s' });
+		await pressedPill.click();
+		await expect(pressedPill).toHaveAttribute('aria-pressed', 'true');
+		await expect(pressedPill).toHaveAttribute('data-slot', 'toggle');
+		await expect(unpressedPill).toHaveAttribute('aria-pressed', 'false');
+
+		const systemColors = await page.evaluate(() => {
+			const probe = document.createElement('div');
+			probe.style.forcedColorAdjust = 'none';
+			document.body.append(probe);
+			const resolve = (keyword: string) => {
+				probe.style.backgroundColor = keyword;
+				return getComputedStyle(probe).backgroundColor;
+			};
+			const colors = {
+				highlight: resolve('Highlight'),
+				highlightText: resolve('HighlightText'),
+				canvas: resolve('Canvas'),
+				canvasText: resolve('CanvasText')
+			};
+			probe.remove();
+			return colors;
+		});
+
+		await expect(pressedPill).toHaveCSS('background-color', systemColors.highlight);
+		await expect(pressedPill).toHaveCSS('color', systemColors.highlightText);
+		const pressedBg = await pressedPill.evaluate((el) => getComputedStyle(el).backgroundColor);
+		const unpressedBg = await unpressedPill.evaluate((el) => getComputedStyle(el).backgroundColor);
+		expect(pressedBg).toBe(systemColors.highlight);
+		expect(pressedBg).not.toBe(systemColors.canvas);
+		expect(pressedBg).not.toBe(unpressedBg);
+
+		await page.getByRole('button', { name: 'Settings' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Settings' });
+		await expect(dialog).toBeVisible();
+
+		const checkedTrack = dialog.locator('[data-slot="switch"][data-checked]').first();
+		const checkedThumb = checkedTrack.locator('[data-slot="switch-thumb"]');
+		const uncheckedTrack = dialog.locator('[data-slot="switch"]:not([data-checked])').first();
+		const uncheckedThumb = uncheckedTrack.locator('[data-slot="switch-thumb"]');
+
+		await expect(checkedTrack).toHaveCSS('background-color', systemColors.highlight);
+		await expect(checkedThumb).toHaveCSS('background-color', systemColors.highlightText);
+		await expect(uncheckedTrack).toHaveCSS('background-color', systemColors.canvas);
+		await expect(uncheckedThumb).toHaveCSS('background-color', systemColors.canvasText);
+
+		const switchColors = await dialog.evaluate((root) => {
+			const ct = root.querySelector('[data-slot="switch"][data-checked]')!;
+			const cth = ct.querySelector('[data-slot="switch-thumb"]')!;
+			const ut = root.querySelector('[data-slot="switch"]:not([data-checked])')!;
+			const uth = ut.querySelector('[data-slot="switch-thumb"]')!;
+			return {
+				checkedTrackBg: getComputedStyle(ct).backgroundColor,
+				checkedThumbBg: getComputedStyle(cth).backgroundColor,
+				uncheckedTrackBg: getComputedStyle(ut).backgroundColor,
+				uncheckedThumbBg: getComputedStyle(uth).backgroundColor
+			};
+		});
+
+		expect(switchColors.checkedTrackBg).not.toBe(switchColors.checkedThumbBg);
+		expect(switchColors.uncheckedTrackBg).not.toBe(switchColors.uncheckedThumbBg);
+	});
+
+	test('failed lazy Settings chunk reloads cleanly preserving selection and opens on retry', async ({
+		page
+	}) => {
+		await selectSubjects(page, ['Computer Science CSCI']);
+		await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects 1');
+
+		await page.evaluate(() => {
+			(window as unknown as { __beforeSettingsReload?: boolean }).__beforeSettingsReload = true;
+		});
+
+		let shouldAbortNextChunk = true;
+		let abortedCount = 0;
+		await page.route('**/_app/immutable/**/*.js', async (route) => {
+			if (shouldAbortNextChunk) {
+				shouldAbortNextChunk = false;
+				abortedCount += 1;
+				await route.abort();
+				return;
+			}
+			await route.continue();
+		});
+
+		const settingsTrigger = page.getByRole('button', { name: 'Settings' });
+		await Promise.all([page.waitForEvent('load'), settingsTrigger.click()]);
+		await ready(page);
+
+		expect(abortedCount).toBe(1);
+		expect(
+			await page.evaluate(
+				() => (window as unknown as { __beforeSettingsReload?: boolean }).__beforeSettingsReload
+			)
+		).toBeUndefined();
+		await expect(subjectTrigger(page)).toHaveAccessibleName('Subjects 1');
+		await expect(page.getByRole('button', { name: 'Remove Computer Science' })).toBeVisible();
+
+		await settingsTrigger.click();
+		await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+	});
+
+	test('Settings close button aligns with title and never overlaps Weekends row on touch', async ({
+		browser
+	}) => {
+		const context = await browser.newContext({
+			viewport: { width: 390, height: 844 },
+			hasTouch: true
+		});
+		const page = await context.newPage();
+		await page.goto('./');
+		await ready(page);
+
+		await page.getByRole('button', { name: 'Settings' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Settings' });
+		await expect(dialog).toBeVisible();
+
+		const geometry = await dialog.evaluate((element) => {
+			const title = element.querySelector('h2')!.getBoundingClientRect();
+			const close = element.querySelector('button[aria-label="Close"], button:has(.sr-only)')!;
+			const closeRect = close.getBoundingClientRect();
+			const weekendsRow = element.querySelector('label[for="weekends"]')!.parentElement!;
+			const weekendsRect = weekendsRow.getBoundingClientRect();
+			return {
+				closeBottom: closeRect.bottom,
+				weekendsTop: weekendsRect.top,
+				closeCenterY: closeRect.top + closeRect.height / 2,
+				titleCenterY: title.top + title.height / 2
+			};
+		});
+
+		expect(geometry.closeBottom).toBeLessThanOrEqual(geometry.weekendsTop);
+		expect(Math.abs(geometry.closeCenterY - geometry.titleCenterY)).toBeLessThanOrEqual(2);
+		await context.close();
 	});
 
 	test('five and seven days fit at 390px with the expected typography', async ({ page }) => {
