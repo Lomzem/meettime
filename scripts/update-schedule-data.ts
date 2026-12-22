@@ -1,13 +1,13 @@
 import { join } from 'node:path';
-import { Data, Effect, Schema } from 'effect';
-import { replaceScheduleFile } from '../src/lib/schedule-file.js';
-import { aggregateSchedule, type SourceClass } from '../src/lib/schedule.js';
+import { Data, Effect, Exit, Schema } from 'effect';
+import { aggregateSchedule, type SourceClass } from '../src/domain/schedule';
+import { replaceScheduleFile } from '../src/effects/schedule-file';
 
 const MAIN_URL =
 	'https://cmsweb.csuchico.edu/psp/CCHIPRD/EMPLOYEE/SA/s/WEBLIB_HCX_CM.H_CLASS_SEARCH.FieldFormula.IScript_Main';
 const PAGE_URL =
 	'https://cmsweb.csuchico.edu/psc/CCHIPRD/EMPLOYEE/SA/s/WEBLIB_HCX_CM.H_CLASS_SEARCH.FieldFormula.IScript_ClassSearch';
-const OUTPUT_PATH = join(import.meta.dir, '..', 'static', 'schedule.json');
+const OUTPUT_PATH = join(import.meta.dirname, '..', 'public', 'schedule.json');
 
 const MeetingSchema = Schema.Struct({
 	days: Schema.String,
@@ -39,103 +39,186 @@ class UpdateError extends Data.TaggedError('UpdateError')<{
 	readonly cause?: unknown;
 }> {}
 
-class CookieSession {
-	readonly #cookies = new Map<string, string>();
+function toUpdateError(stage: string, cause: unknown): UpdateError {
+	return new UpdateError({
+		message: `${stage}: ${cause instanceof Error ? cause.message : String(cause)}`,
+		cause
+	});
+}
 
-	async fetch(input: string | URL): Promise<Response> {
-		let url = new URL(input);
-		for (let redirects = 0; redirects <= 10; redirects += 1) {
-			const response = await fetch(url, {
-				redirect: 'manual',
-				headers:
-					this.#cookies.size > 0
-						? { cookie: [...this.#cookies].map(([key, value]) => `${key}=${value}`).join('; ') }
-						: undefined
-			});
-			for (const cookie of response.headers.getSetCookie()) {
-				const pair = cookie.split(';', 1)[0];
-				const separator = pair.indexOf('=');
-				if (separator > 0) this.#cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
+interface CookieSession {
+	readonly fetch: (input: string | URL) => Effect.Effect<Response, UpdateError>;
+}
+
+function createCookieSession(): CookieSession {
+	const cookies = new Map<string, string>();
+
+	function storeCookies(headers: Headers): void {
+		for (const cookie of headers.getSetCookie()) {
+			const pair = cookie.split(';', 1)[0];
+			const separator = pair.indexOf('=');
+			if (separator > 0) {
+				cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
 			}
-			if (response.status < 300 || response.status >= 400) return response;
-			const location = response.headers.get('location');
-			if (!location) throw new Error(`Redirect from ${url} did not include a location`);
-			url = new URL(location, url);
 		}
-		throw new Error(`Too many redirects while requesting ${input}`);
 	}
+
+	function cookieHeader(): Record<string, string> | undefined {
+		if (cookies.size === 0) return undefined;
+		return {
+			cookie: [...cookies].map(([key, value]) => `${key}=${value}`).join('; ')
+		};
+	}
+
+	return {
+		fetch(input: string | URL): Effect.Effect<Response, UpdateError> {
+			return Effect.gen(function* () {
+				let url = new URL(input);
+				for (let redirects = 0; redirects <= 10; redirects += 1) {
+					const targetUrl = url;
+					const response = yield* Effect.tryPromise({
+						try: () =>
+							fetch(targetUrl, {
+								redirect: 'manual',
+								headers: cookieHeader(),
+								signal: AbortSignal.timeout(30_000)
+							}),
+						catch: (cause) => toUpdateError(`fetch ${targetUrl}`, cause)
+					});
+					storeCookies(response.headers);
+					if (response.status < 300 || response.status >= 400) return response;
+
+					const location = response.headers.get('location');
+					if (!location) {
+						return yield* Effect.fail(
+							new UpdateError({ message: `Redirect from ${targetUrl} did not include a location` })
+						);
+					}
+					url = new URL(location, targetUrl);
+				}
+				return yield* Effect.fail(
+					new UpdateError({ message: `Too many redirects while requesting ${input}` })
+				);
+			});
+		}
+	};
 }
 
 function decodeHtmlAttribute(value: string): string {
 	return value.replaceAll('&amp;', '&').replaceAll('&#38;', '&').replaceAll('&quot;', '"');
 }
 
-async function expectText(response: Response, stage: string): Promise<string> {
-	if (!response.ok) throw new Error(`${stage}: HTTP ${response.status}`);
+function expectText(response: Response, stage: string): Effect.Effect<string, UpdateError> {
+	if (!response.ok) {
+		return Effect.fail(new UpdateError({ message: `${stage}: HTTP ${response.status}` }));
+	}
 	const contentType = response.headers.get('content-type') ?? '';
-	if (!contentType.toLowerCase().includes('text/html'))
-		throw new Error(`${stage}: expected HTML, received ${contentType}`);
-	return response.text();
+	if (!contentType.toLowerCase().includes('text/html')) {
+		return Effect.fail(
+			new UpdateError({ message: `${stage}: expected HTML, received ${contentType}` })
+		);
+	}
+	return Effect.tryPromise({
+		try: () => response.text(),
+		catch: (cause) => toUpdateError(`${stage} text`, cause)
+	});
 }
 
-async function expectJson(response: Response, stage: string): Promise<unknown> {
-	if (!response.ok) throw new Error(`${stage}: HTTP ${response.status}`);
+function expectJson(response: Response, stage: string): Effect.Effect<unknown, UpdateError> {
+	if (!response.ok) {
+		return Effect.fail(new UpdateError({ message: `${stage}: HTTP ${response.status}` }));
+	}
 	const contentType = response.headers.get('content-type') ?? '';
 	if (!contentType.toLowerCase().includes('application/json')) {
-		throw new Error(`${stage}: expected JSON, received ${contentType}`);
-	}
-	try {
-		return await response.json();
-	} catch (cause) {
-		throw new Error(`${stage}: invalid JSON`, { cause });
-	}
-}
-
-function decodeTermConfig(html: string) {
-	const match = /atob\(`([A-Za-z0-9+/=]+)`\)/.exec(html);
-	if (!match) throw new Error('term discovery: embedded configuration was not found');
-	try {
-		return Schema.decodeUnknownSync(TermConfigSchema)(
-			JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'))
+		return Effect.fail(
+			new UpdateError({ message: `${stage}: expected JSON, received ${contentType}` })
 		);
-	} catch (cause) {
-		throw new Error('term discovery: embedded configuration is invalid', { cause });
 	}
+	return Effect.tryPromise({
+		try: () => response.json() as Promise<unknown>,
+		catch: (cause) => toUpdateError(`${stage}: invalid JSON`, cause)
+	});
 }
 
-async function discoverTerm(session: CookieSession, override?: string) {
-	const shellHtml = await expectText(await session.fetch(MAIN_URL), 'term discovery shell');
-	const iframeMatch = /<iframe[^>]+src="([^"]+)"/i.exec(shellHtml);
-	if (!iframeMatch) throw new Error('term discovery: class-search frame was not found');
-	const iframeUrl = new URL(decodeHtmlAttribute(iframeMatch[1]), MAIN_URL);
-	if (override) iframeUrl.searchParams.set('term', override);
-	const config = decodeTermConfig(
-		await expectText(await session.fetch(iframeUrl), 'term discovery frame')
-	);
-	if (override && config.term !== override)
-		throw new Error(`term discovery: override ${override} was not accepted`);
-	if (!/^\d{4}$/.test(config.term) || !config.term_descr.trim()) {
-		throw new Error(`term discovery: invalid term metadata (${config.term}/${config.term_descr})`);
+function decodeTermConfig(html: string): Effect.Effect<typeof TermConfigSchema.Type, UpdateError> {
+	const match = /atob\(`([A-Za-z0-9+/=]+)`\)/.exec(html);
+	if (!match) {
+		return Effect.fail(
+			new UpdateError({ message: 'term discovery: embedded configuration was not found' })
+		);
 	}
-	return { code: config.term, label: config.term_descr.trim() };
+	return Effect.gen(function* () {
+		const raw = yield* Effect.try({
+			try: () => JSON.parse(Buffer.from(match[1], 'base64').toString('utf8')) as unknown,
+			catch: (cause) => toUpdateError('term discovery: embedded configuration is invalid', cause)
+		});
+		return yield* Schema.decodeUnknownEffect(TermConfigSchema)(raw).pipe(
+			Effect.mapError((cause) =>
+				toUpdateError('term discovery: embedded configuration is invalid', cause)
+			)
+		);
+	});
 }
 
-async function fetchPage(session: CookieSession, term: string, page: number) {
-	const url = new URL(PAGE_URL);
-	url.search = new URLSearchParams({
-		institution: 'CHICO',
-		term,
-		enrl_stat: '',
-		crse_attr: '',
-		crse_attr_value: '',
-		page: String(page)
-	}).toString();
-	const input = await expectJson(await session.fetch(url), `page ${page}`);
-	try {
-		return Schema.decodeUnknownSync(PageSchema)(input);
-	} catch (cause) {
-		throw new Error(`page ${page}: response schema changed`, { cause });
-	}
+function discoverTerm(
+	session: CookieSession,
+	override?: string
+): Effect.Effect<{ readonly code: string; readonly label: string }, UpdateError> {
+	return Effect.gen(function* () {
+		const shellResponse = yield* session.fetch(MAIN_URL);
+		const shellHtml = yield* expectText(shellResponse, 'term discovery shell');
+		const iframeMatch = /<iframe[^>]+src="([^"]+)"/i.exec(shellHtml);
+		if (!iframeMatch) {
+			return yield* Effect.fail(
+				new UpdateError({ message: 'term discovery: class-search frame was not found' })
+			);
+		}
+
+		const iframeUrl = new URL(decodeHtmlAttribute(iframeMatch[1]), MAIN_URL);
+		if (override) iframeUrl.searchParams.set('term', override);
+
+		const frameResponse = yield* session.fetch(iframeUrl);
+		const frameHtml = yield* expectText(frameResponse, 'term discovery frame');
+		const config = yield* decodeTermConfig(frameHtml);
+
+		if (override && config.term !== override) {
+			return yield* Effect.fail(
+				new UpdateError({ message: `term discovery: override ${override} was not accepted` })
+			);
+		}
+		if (!/^\d{4}$/.test(config.term) || !config.term_descr.trim()) {
+			return yield* Effect.fail(
+				new UpdateError({
+					message: `term discovery: invalid term metadata (${config.term}/${config.term_descr})`
+				})
+			);
+		}
+		return { code: config.term, label: config.term_descr.trim() };
+	});
+}
+
+function fetchPage(
+	session: CookieSession,
+	term: string,
+	page: number
+): Effect.Effect<typeof PageSchema.Type, UpdateError> {
+	return Effect.gen(function* () {
+		const url = new URL(PAGE_URL);
+		url.search = new URLSearchParams({
+			institution: 'CHICO',
+			term,
+			enrl_stat: '',
+			crse_attr: '',
+			crse_attr_value: '',
+			page: String(page)
+		}).toString();
+
+		const response = yield* session.fetch(url);
+		const input = yield* expectJson(response, `page ${page}`);
+		return yield* Schema.decodeUnknownEffect(PageSchema)(input).pipe(
+			Effect.mapError((cause) => toUpdateError(`page ${page}: response schema changed`, cause))
+		);
+	});
 }
 
 function losAngelesDate(now: Date): string {
@@ -150,46 +233,77 @@ function losAngelesDate(now: Date): string {
 	return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
-async function update(): Promise<void> {
-	const session = new CookieSession();
+function resolveTermOverride(): string | undefined {
+	const scheduleTerm = process.env.SCHEDULE_TERM?.trim();
+	if (scheduleTerm) return scheduleTerm;
 	const terminalTerm = process.env.TERM?.trim();
-	const override =
-		process.env.SCHEDULE_TERM?.trim() ||
-		(/^\d{4}$/.test(terminalTerm ?? '') ? terminalTerm : undefined);
-	const term = await discoverTerm(session, override);
-	console.log(`Term: ${term.label} (${term.code})`);
-
-	const firstPage = await fetchPage(session, term.code, 1);
-	if (firstPage.pageCount < 1) throw new Error('page 1: invalid pageCount');
-	const classes: SourceClass[] = [...firstPage.classes];
-	console.log(`Fetched page 1 of ${firstPage.pageCount}`);
-	for (let page = 2; page <= firstPage.pageCount; page += 1) {
-		const response = await fetchPage(session, term.code, page);
-		if (response.pageCount !== 0 && response.pageCount !== firstPage.pageCount) {
-			throw new Error(`page ${page}: conflicting pageCount ${response.pageCount}`);
-		}
-		classes.push(...response.classes);
-		console.log(`Fetched page ${page} of ${firstPage.pageCount}`);
-	}
-	if (classes.length === 0) throw new Error('No classes returned');
-
-	const now = new Date();
-	const dataset = aggregateSchedule(classes, {
-		generatedAt: now.toISOString(),
-		asOfDate: losAngelesDate(now),
-		term
-	});
-	await replaceScheduleFile(OUTPUT_PATH, dataset);
-	console.log(`Published ${dataset.subjects.length} subjects to ${OUTPUT_PATH}`);
+	return /^\d{4}$/.test(terminalTerm ?? '') ? terminalTerm : undefined;
 }
 
-const program = Effect.tryPromise({
-	try: update,
-	catch: (cause) =>
-		new UpdateError({ message: cause instanceof Error ? cause.message : String(cause), cause })
+const program = Effect.gen(function* () {
+	const startedAt = Date.now();
+	const session = createCookieSession();
+	const term = yield* discoverTerm(session, resolveTermOverride());
+	console.log(`Term: ${term.label} (${term.code})`);
+
+	const firstPage = yield* fetchPage(session, term.code, 1);
+	if (firstPage.pageCount < 1) {
+		return yield* Effect.fail(new UpdateError({ message: 'page 1: invalid pageCount' }));
+	}
+	if (firstPage.pageCount > 1 && firstPage.classes.length === 0) {
+		return yield* Effect.fail(
+			new UpdateError({ message: `page 1 of ${firstPage.pageCount}: returned empty page` })
+		);
+	}
+
+	const classes: SourceClass[] = [...firstPage.classes];
+	console.log(`Fetched page 1 of ${firstPage.pageCount} (${firstPage.classes.length} classes)`);
+
+	for (let page = 2; page <= firstPage.pageCount; page += 1) {
+		const response = yield* fetchPage(session, term.code, page);
+		if (response.pageCount !== 0 && response.pageCount !== firstPage.pageCount) {
+			return yield* Effect.fail(
+				new UpdateError({ message: `page ${page}: conflicting pageCount ${response.pageCount}` })
+			);
+		}
+		if (page < firstPage.pageCount && response.classes.length === 0) {
+			return yield* Effect.fail(
+				new UpdateError({
+					message: `page ${page} of ${firstPage.pageCount}: returned empty page before last page`
+				})
+			);
+		}
+		classes.push(...response.classes);
+		console.log(
+			`Fetched page ${page} of ${firstPage.pageCount} (${response.classes.length} classes)`
+		);
+	}
+
+	if (classes.length === 0) {
+		return yield* Effect.fail(new UpdateError({ message: 'No classes returned' }));
+	}
+
+	const now = new Date();
+	const today = losAngelesDate(now);
+	const dataset = yield* aggregateSchedule(classes, {
+		generatedAt: now.toISOString(),
+		asOfDate: today,
+		term
+	});
+
+	if (dataset.asOfDate !== today) {
+		console.log(`Snapshot date fallback: requested ${today}, selected ${dataset.asOfDate}`);
+	}
+
+	yield* replaceScheduleFile(OUTPUT_PATH, dataset);
+	const elapsedSeconds = ((Date.now() - startedAt) / 1000).toFixed(2);
+	console.log(
+		`Published ${dataset.subjects.length} subjects (asOfDate ${dataset.asOfDate}) to ${OUTPUT_PATH} in ${elapsedSeconds}s`
+	);
 });
 
-Effect.runPromise(program).catch((error) => {
-	console.error(`Schedule update failed: ${error.message}`);
+const exit = await Effect.runPromiseExit(program);
+if (Exit.isFailure(exit)) {
+	console.error(`Schedule update failed: ${String(exit.cause)}`);
 	process.exitCode = 1;
-});
+}

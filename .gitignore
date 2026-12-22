@@ -1,26 +1,19 @@
 node_modules
 
-# Output
-.output
-.vercel
-.netlify
-.wrangler
-/.svelte-kit
-/build
-/static/schedule.json
+dist/
+public/schedule.json
+.vite/
 
-# OS
 .DS_Store
 Thumbs.db
 
-# Env
 .env
 .env.*
 !.env.example
 !.env.test
 
-# Vite
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
-# Playwright
-test-results
+
+test-results/
+playwright-report/
