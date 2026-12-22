@@ -34,6 +34,8 @@ jobs:
         run: bun run format:check
       - name: Lint
         run: bun run lint
+      - name: Check structure
+        run: bun run check:structure
 
   typecheck:
     timeout-minutes: 5
@@ -46,7 +48,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Typecheck
-        run: bun run typecheck
+        run: bun run check
 
   unit-and-build:
     timeout-minutes: 5
@@ -63,18 +65,18 @@ jobs:
       - name: Unit tests
         run: bun run test:unit -- --run
       - name: Stage deterministic fixture schedule
-        run: cp tests/fixtures/schedule.json public/schedule.json
+        run: cp tests/fixtures/schedule.json static/schedule.json
       - name: Build production bundle
         run: bun run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}
       - name: Check JS gzip bundle budget
         run: bun run check:budget
-      - name: Upload tested dist artifact
+      - name: Upload tested build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dist
-          path: dist
+          name: build
+          path: build
           retention-days: 1
 
   verify-tla:
@@ -94,6 +96,8 @@ jobs:
           key: tla2tools-v1.8.0-b6cd3c359d6b
       - name: Run TLC model check
         run: bun run verify:tla
+      - name: Verify TLA+ coverage sync
+        run: bun run verify:tla-sync
 
   e2e:
     timeout-minutes: 5
@@ -107,7 +111,7 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Build fixture bundle
         run: |
-          cp tests/fixtures/schedule.json public/schedule.json
+          cp tests/fixtures/schedule.json static/schedule.json
           bun run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}
@@ -149,7 +153,7 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Build fixture bundle
         run: |
-          cp tests/fixtures/schedule.json public/schedule.json
+          cp tests/fixtures/schedule.json static/schedule.json
           bun run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}
@@ -215,7 +219,7 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
           bun run update:data
-          bun scripts/validate-schedule-file.ts public/schedule.json
+          bun scripts/validate-schedule-file.ts static/schedule.json
         env:
           SCHEDULE_TERM: ${{ inputs.term }}
       - name: Reuse trusted schedule artifact or refresh on push
@@ -251,25 +255,25 @@ jobs:
               continue
             fi
             if gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}/zip" > /tmp/schedule-artifact.zip \
-              && unzip -p /tmp/schedule-artifact.zip schedule.json > public/schedule.json \
-              && bun scripts/validate-schedule-file.ts public/schedule.json; then
+              && unzip -p /tmp/schedule-artifact.zip schedule.json > static/schedule.json \
+              && bun scripts/validate-schedule-file.ts static/schedule.json; then
               echo "Reused validated schedule artifact ${artifact_id} from trusted run ${run_id}."
               reused=true
               break
             fi
-            rm -f /tmp/schedule-artifact.zip public/schedule.json
+            rm -f /tmp/schedule-artifact.zip static/schedule.json
           done
 
           if [ "$reused" != "true" ]; then
             echo "No valid trusted schedule artifact found; running bun run update:data."
             bun run update:data
-            bun scripts/validate-schedule-file.ts public/schedule.json
+            bun scripts/validate-schedule-file.ts static/schedule.json
           fi
       - name: Upload validated schedule artifact
         uses: actions/upload-artifact@v4
         with:
           name: schedule
-          path: public/schedule.json
+          path: static/schedule.json
           retention-days: 7
 
   deploy:
@@ -288,23 +292,23 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Install dependencies
         run: bun install --frozen-lockfile
-      - name: Download tested dist artifact
+      - name: Download tested build artifact
         uses: actions/download-artifact@v4
         with:
-          name: dist
-          path: dist
+          name: build
+          path: build
       - name: Download validated schedule artifact
         uses: actions/download-artifact@v4
         with:
           name: schedule
           path: /tmp/schedule-artifact
-      - name: Stage and re-validate schedule.json into dist
+      - name: Stage and re-validate schedule.json into build
         run: |
-          cp /tmp/schedule-artifact/schedule.json dist/schedule.json
-          bun scripts/validate-schedule-file.ts dist/schedule.json
+          cp /tmp/schedule-artifact/schedule.json build/schedule.json
+          bun scripts/validate-schedule-file.ts build/schedule.json
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: build
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

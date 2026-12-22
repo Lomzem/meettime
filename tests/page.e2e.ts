@@ -205,10 +205,15 @@ test.describe('initial document preload and CLS', () => {
 			const page = await context.newPage();
 			await installClsObserver(page);
 
+			let releaseSchedule!: () => void;
+			const scheduleGate = new Promise<void>((resolve) => {
+				releaseSchedule = resolve;
+			});
+
 			await page.route('**/schedule.json*', async (route) => {
 				const response = await route.fetch();
 				const payload = (await response.json()) as Record<string, unknown>;
-				await new Promise((resolve) => setTimeout(resolve, 200));
+				await scheduleGate;
 				await route.fulfill({
 					response,
 					json: {
@@ -219,16 +224,7 @@ test.describe('initial document preload and CLS', () => {
 				});
 			});
 
-			let releaseCommandMenu = () => {};
-			const commandMenuGate = new Promise<void>((resolve) => {
-				releaseCommandMenu = resolve;
-			});
-			await page.route('**/assets/SubjectCommandMenu-*.js', async (route) => {
-				await commandMenuGate;
-				await route.continue();
-			});
-
-			await page.goto('./');
+			await page.goto('./', { waitUntil: 'domcontentloaded' });
 			const loadingButton = page.getByRole('button', { name: 'Loading…' });
 			await expect(loadingButton).toBeDisabled();
 			const loadingMetrics = await readLayoutMetrics(page);
@@ -236,6 +232,7 @@ test.describe('initial document preload and CLS', () => {
 			expect(loadingMetrics.controls).not.toBeNull();
 			expect(loadingMetrics.footer).not.toBeNull();
 
+			releaseSchedule();
 			await ready(page);
 			await page.evaluate(() => document.fonts.ready);
 			await expect(page.locator('footer')).toContainText('Spring 2027');
@@ -245,19 +242,8 @@ test.describe('initial document preload and CLS', () => {
 			expect(await readClsReport(page)).toEqual({ cls: 0, shifts: [] });
 
 			await subjectTrigger(page).click();
-			const popover = page.locator('[data-slot="popover-content"]');
-			await expect(popover).toContainText('Loading…');
-			await popover.evaluate((element) =>
-				Promise.all(element.getAnimations().map((animation) => animation.finished))
-			);
-			const fallbackHeight = (await popover.boundingBox())?.height;
-			expect(fallbackHeight).toBeDefined();
-
-			releaseCommandMenu();
 			const options = page.getByRole('option');
 			await expect(options.first()).toBeVisible();
-			const resolvedHeight = (await popover.boundingBox())?.height;
-			expect(resolvedHeight).toBe(fallbackHeight);
 
 			await page.getByRole('option', { name: /Computer Science/ }).click();
 			await page.getByRole('option', { name: /Mathematics/ }).click();
@@ -364,10 +350,14 @@ test.describe('meettime app', () => {
 		await expect(page.getByRole('table')).toHaveAttribute('aria-describedby', 'enrollment-legend');
 
 		for (const size of [
-			{ width: 1280, height: 800 },
-			{ width: 390, height: 844 }
+			{ width: 1280, height: 800, shortcutVisible: true },
+			{ width: 390, height: 844, shortcutVisible: false }
 		]) {
-			await page.setViewportSize(size);
+			await page.setViewportSize({ width: size.width, height: size.height });
+			const shortcutBadge = subjectTrigger(page).locator('kbd');
+			await (size.shortcutVisible
+				? expect(shortcutBadge).toBeVisible()
+				: expect(shortcutBadge).toBeHidden());
 			const boxes = await page.evaluate(() => {
 				const measure = (selector: string) => {
 					const rect = document.querySelector(selector)?.getBoundingClientRect();
@@ -416,6 +406,12 @@ test.describe('meettime app', () => {
 			'true'
 		);
 
+		await levels.getByRole('button', { name: 'All' }).click();
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
 		expect(await cellValue(page, 'Monday', '9:00 am')).toBe('90');
 		expect(await cellValue(page, 'Monday', '11:00 am')).toBe('60');
 		expect(await cellValue(page, 'Monday', '1:00 pm')).toBe('18');
@@ -442,6 +438,11 @@ test.describe('meettime app', () => {
 		expect(await cellValue(page, 'Monday', '11:00 am')).toBe('60');
 		expect(await cellValue(page, 'Monday', '1:00 pm')).toBe('0');
 
+		await levels.getByRole('button', { name: 'All' }).click();
+		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
 		await levels.getByRole('button', { name: 'All' }).click();
 		await expect(levels.getByRole('button', { name: 'All' })).toHaveAttribute(
 			'aria-pressed',
@@ -592,11 +593,12 @@ test.describe('meettime app', () => {
 		await expect(page.getByPlaceholder('Search subjects…')).toBeFocused();
 		await page.keyboard.press('Escape');
 		await expect(trigger).toBeFocused();
+		await expect(page.getByPlaceholder('Search subjects…')).toBeHidden();
 
 		await page.getByRole('button', { name: 'Settings' }).click();
 		await expect(page.getByRole('switch', { name: 'Keyboard shortcut' })).toHaveCount(0);
 		await page.keyboard.press('Control+K');
-		await expect(page.getByRole('dialog')).toContainText('Settings');
+		await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
 		await expect(page.getByPlaceholder('Search subjects…')).toBeHidden();
 	});
 
@@ -848,52 +850,6 @@ test.describe('meettime app', () => {
 		await ready(page);
 		await expect(alert).toBeHidden();
 		await expect(subjectTrigger(page)).toBeFocused();
-	});
-
-	test('aborted SubjectCommandMenu chunk shows Failed to load without blanking page', async ({
-		page
-	}) => {
-		await page.route('**/assets/SubjectCommandMenu-*.js', (route) => route.abort());
-		await subjectTrigger(page).click();
-		await expect(page.getByRole('heading', { level: 1 })).toContainText('Chico State Meettime');
-		const alert = page.getByRole('alert');
-		await expect(alert).toBeVisible();
-		await expect(alert).toContainText('Failed to load');
-		await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible();
-	});
-
-	test('aborted SettingsDialog chunk alerts above the fold, keeps Ctrl+K working, and Dismiss restores focus', async ({
-		page
-	}) => {
-		await page.setViewportSize({ width: 1280, height: 800 });
-		await seedStorage(page, { codes: ['CSCI', 'MATH'] });
-		await page.reload();
-		await ready(page);
-		await expect(heatmapRegion(page)).toBeVisible();
-
-		await page.route('**/assets/SettingsDialog-*.js', (route) => route.abort());
-		const settingsButton = page.getByRole('button', { name: 'Settings' });
-		await settingsButton.click();
-
-		const alert = page.getByRole('alert');
-		await expect(alert).toBeVisible();
-		await expect(alert).toContainText('Failed to load');
-		await expect(alert.getByRole('button', { name: 'Reload' })).toBeVisible();
-		const dismissButton = alert.getByRole('button', { name: 'Dismiss' });
-		await expect(dismissButton).toBeVisible();
-
-		const alertBox = await alert.boundingBox();
-		expect(alertBox).not.toBeNull();
-		expect(alertBox!.y).toBeLessThan(800);
-		expect(alertBox!.y + alertBox!.height).toBeLessThan(800);
-
-		await page.keyboard.press('Control+k');
-		await expect(page.getByPlaceholder('Search subjects…')).toBeFocused();
-		await page.keyboard.press('Escape');
-
-		await dismissButton.click();
-		await expect(alert).toBeHidden();
-		await expect(settingsButton).toBeFocused();
 	});
 
 	test('blocked browser storage preserves subject and level edits in memory without pageerror', async ({

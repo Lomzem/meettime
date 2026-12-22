@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="text-scale" content="scale" />
+		<meta name="description" content="Find meeting times at Chico State." />
+		<title>Chico State Meettime</title>
+		<link rel="icon" type="image/svg+xml" href="%sveltekit.assets%/favicon.svg" />
+		<link
+			rel="preload"
+			href="%sveltekit.assets%/schedule.json?v=2"
+			as="fetch"
+			crossorigin="anonymous"
+		/>
+		<script>
+			{
+				const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+				document.documentElement.classList.toggle('dark', dark);
+				document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+			}
+		</script>
+		<script>
+			Promise.resolve()
+				.then(() => localStorage.getItem('mode-watcher-mode'))
+				.then((stored) => {
+					if (stored === 'light' || stored === 'dark') {
+						const dark = stored === 'dark';
+						document.documentElement.classList.toggle('dark', dark);
+						document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+					}
+				})
+				.catch(() => {});
+		</script>
+		%sveltekit.head%
+	</head>
+	<body>
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

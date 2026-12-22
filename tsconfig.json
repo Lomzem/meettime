@@ -1,20 +1,26 @@
 {
+	"extends": "./.svelte-kit/tsconfig.json",
 	"compilerOptions": {
-		"target": "ES2023",
-		"lib": ["ES2023", "DOM", "DOM.Iterable"],
-		"module": "ESNext",
-		"moduleResolution": "bundler",
-		"jsx": "react-jsx",
 		"strict": true,
-		"noEmit": true,
-		"isolatedModules": true,
-		"verbatimModuleSyntax": true,
-		"resolveJsonModule": true,
+		"allowJs": true,
+		"checkJs": false,
+		"esModuleInterop": true,
 		"forceConsistentCasingInFileNames": true,
-		"types": ["node"],
-		"paths": {
-			"@/*": ["./src/*"]
-		}
+		"resolveJsonModule": true,
+		"sourceMap": true,
+		"moduleResolution": "bundler",
+		"verbatimModuleSyntax": true
 	},
-	"include": ["src", "scripts", "tests", "vite.config.ts", "playwright.config.ts"]
+	"include": [
+		".svelte-kit/ambient.d.ts",
+		".svelte-kit/non-ambient.d.ts",
+		".svelte-kit/types/**/$types.d.ts",
+		"vite.config.ts",
+		"playwright.config.ts",
+		"src/**/*.js",
+		"src/**/*.ts",
+		"src/**/*.svelte",
+		"scripts/**/*.ts",
+		"tests/**/*.ts"
+	]
 }
