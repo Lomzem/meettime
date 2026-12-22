@@ -28,18 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Cache Bun dependencies
-        id: bun-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
       - name: Install dependencies
-        if: steps.bun-cache.outputs.cache-hit != 'true'
         run: bun install --frozen-lockfile
       - name: Format check
         run: bun run format:check
@@ -54,18 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Cache Bun dependencies
-        id: bun-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
       - name: Install dependencies
-        if: steps.bun-cache.outputs.cache-hit != 'true'
         run: bun install --frozen-lockfile
       - name: Typecheck
         run: bun run typecheck
@@ -78,18 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Cache Bun dependencies
-        id: bun-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
       - name: Install dependencies
-        if: steps.bun-cache.outputs.cache-hit != 'true'
         run: bun install --frozen-lockfile
       - name: Verify lint policy rules
         run: bun run lint:rules
@@ -118,18 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Cache Bun dependencies
-        id: bun-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
       - name: Install dependencies
-        if: steps.bun-cache.outputs.cache-hit != 'true'
         run: bun install --frozen-lockfile
       - name: Cache pinned tla2tools.jar
         uses: actions/cache@v4
@@ -139,33 +95,22 @@ jobs:
       - name: Run TLC model check
         run: bun run verify:tla
 
-  e2e-and-bombadil:
+  e2e:
     timeout-minutes: 5
-    needs: [unit-and-build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Cache Bun dependencies
-        id: bun-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
       - name: Install dependencies
-        if: steps.bun-cache.outputs.cache-hit != 'true'
         run: bun install --frozen-lockfile
-      - name: Download tested dist artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist
+      - name: Build fixture bundle
+        run: |
+          cp tests/fixtures/schedule.json public/schedule.json
+          bun run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}
       - name: Detect preinstalled Chrome
         id: browser
         run: |
@@ -191,6 +136,43 @@ jobs:
         env:
           SKIP_BUILD: '1'
           BASE_PATH: /${{ github.event.repository.name }}
+
+  bombadil:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build fixture bundle
+        run: |
+          cp tests/fixtures/schedule.json public/schedule.json
+          bun run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}
+      - name: Detect preinstalled Chrome
+        id: browser
+        run: |
+          if chrome_bin="$(command -v google-chrome)"; then
+            echo "PLAYWRIGHT_CHANNEL=chrome" >> "$GITHUB_ENV"
+            echo "CHROME=$chrome_bin" >> "$GITHUB_ENV"
+            echo "preinstalled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "preinstalled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache Playwright Chromium
+        if: steps.browser.outputs.preinstalled != 'true'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
+      - name: Install Playwright Chromium
+        if: steps.browser.outputs.preinstalled != 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: bunx playwright install --with-deps chromium
       - name: Run Bombadil property campaign
         run: bun run test:bombadil
         env:
@@ -217,18 +199,7 @@ jobs:
           ref: main
           fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
       - uses: oven-sh/setup-bun@v2
-      - name: Cache Bun dependencies
-        id: bun-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
       - name: Install dependencies
-        if: steps.bun-cache.outputs.cache-hit != 'true'
         run: bun install --frozen-lockfile
       - name: Keep scheduled workflow active
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -304,7 +275,7 @@ jobs:
   deploy:
     timeout-minutes: 10
     if: (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    needs: [fast, typecheck, unit-and-build, verify-tla, e2e-and-bombadil, data]
+    needs: [fast, typecheck, unit-and-build, verify-tla, e2e, bombadil, data]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -315,18 +286,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - name: Cache Bun dependencies
-        id: bun-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.bun/install/cache
-            node_modules
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
       - name: Install dependencies
-        if: steps.bun-cache.outputs.cache-hit != 'true'
         run: bun install --frozen-lockfile
       - name: Download tested dist artifact
         uses: actions/download-artifact@v4
