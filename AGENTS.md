@@ -1,2 +1,3 @@
 - Absolutely no explanatory text, prose, or copy is allowed in the UI.
+- Absolutely no subtitles or subheadings allowed in the UI.
 - You must structure the project to have one directory per feature.
