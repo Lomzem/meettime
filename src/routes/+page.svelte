@@ -8,6 +8,7 @@
 	import { LevelFilter } from '$lib/features/level-filter';
 	import {
 		availableLevelsForSubjects,
+		formatUpdatedDate,
 		sumSelectedSubjects,
 		type CourseLevel
 	} from '$lib/features/schedule';
@@ -203,12 +204,18 @@
 
 	{#if client.state.load._tag !== 'Loading' || client.state.selectedCodes.length === 0}
 		<footer
-			class="mt-auto flex items-center justify-between border-t pt-3 text-xs text-muted-foreground"
+			class="mt-auto flex items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground"
 		>
-			<span aria-hidden={!dataset}>{dataset?.term.label ?? '\u00A0'}</span>
+			<div class="flex min-w-0 items-center gap-1.5">
+				<span aria-hidden={!dataset}>{dataset?.term.label ?? '\u00A0'}</span>
+				{#if dataset}
+					<span aria-hidden="true">·</span>
+					<time datetime={dataset.generatedAt}>Updated {formatUpdatedDate(dataset)}</time>
+				{/if}
+			</div>
 			<a
 				href="https://github.com/Lomzem/meettime"
-				class="relative inline-block w-11 rounded-sm py-0.5 text-right leading-4 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-current after:transition-transform after:duration-200 after:ease-out hover:text-foreground hover:after:scale-x-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+				class="relative inline-block w-11 shrink-0 rounded-sm py-0.5 text-right leading-4 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-current after:transition-transform after:duration-200 after:ease-out hover:text-foreground hover:after:scale-x-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 			>
 				GitHub
 			</a>

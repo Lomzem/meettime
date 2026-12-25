@@ -4,6 +4,7 @@ export {
 	CourseLevelSchema,
 	aggregateSchedule,
 	availableLevelsForSubjects,
+	formatUpdatedDate,
 	sumSelectedSubjects,
 	validateDataset,
 	type CourseLevel,

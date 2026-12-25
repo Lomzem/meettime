@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	aggregateSchedule,
 	availableLevelsForSubjects,
+	formatUpdatedDate,
 	parseCourseLevel,
 	sumSelectedSubjects,
 	validateDataset,
@@ -105,6 +106,9 @@ describe('dataset validation', () => {
 
 	it.each([
 		[{ generatedAt: 'nope' }, 'Invalid dataset generatedAt'],
+		[{ generatedAt: '2026-09-15' }, 'Invalid dataset generatedAt'],
+		[{ generatedAt: '2026-09-15T14:00:00' }, 'Invalid dataset generatedAt'],
+		[{ generatedAt: '2026-02-30T00:00:00.000Z' }, 'Invalid dataset generatedAt'],
 		[{ asOfDate: 'garbage' }, 'Invalid dataset asOfDate'],
 		[{ term: { code: '   ', label: 'Fall 2026' } }, 'Dataset term is invalid'],
 		[{ term: { code: '2268', label: '' } }, 'Dataset term is invalid']
@@ -169,6 +173,17 @@ describe('dataset validation', () => {
 		);
 		expect(negError._tag).toBe('ScheduleValidationError');
 		expect(negError.message).toContain('Invalid values');
+	});
+});
+
+describe('formatUpdatedDate', () => {
+	it.each([
+		['2026-12-22T07:59:59.999Z', 'Dec 21, 2026'],
+		['2026-12-22T08:00:00.000Z', 'Dec 22, 2026'],
+		['2026-07-02T06:59:59.999Z', 'Jul 1, 2026'],
+		['2026-07-02T07:00:00.000Z', 'Jul 2, 2026']
+	])('formats %s as the campus calendar date %s', (generatedAt, expected) => {
+		expect(formatUpdatedDate({ generatedAt })).toBe(expected);
 	});
 });
 

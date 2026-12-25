@@ -634,6 +634,11 @@ function validateSubjectLevels(
 	});
 }
 
+function isCanonicalInstant(value: string): boolean {
+	const ms = Date.parse(value);
+	return !Number.isNaN(ms) && new Date(ms).toISOString() === value;
+}
+
 export function validateDataset(
 	input: unknown
 ): Effect.Effect<ScheduleDataset, ScheduleValidationError> {
@@ -657,7 +662,7 @@ export function validateDataset(
 			);
 		}
 
-		if (Number.isNaN(Date.parse(dataset.generatedAt))) {
+		if (!isCanonicalInstant(dataset.generatedAt)) {
 			return yield* Effect.fail(
 				new ScheduleValidationError({
 					message: `Invalid dataset generatedAt: ${dataset.generatedAt}`
@@ -699,6 +704,15 @@ export function validateDataset(
 
 		return dataset;
 	});
+}
+
+const UPDATED_DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
+	timeZone: 'America/Los_Angeles',
+	dateStyle: 'medium'
+});
+
+export function formatUpdatedDate(dataset: Pick<ScheduleDataset, 'generatedAt'>): string {
+	return UPDATED_DATE_FORMAT.format(new Date(dataset.generatedAt));
 }
 
 function collectSubjectMatrices(
