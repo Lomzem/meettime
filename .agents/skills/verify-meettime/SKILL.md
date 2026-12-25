@@ -35,7 +35,7 @@ Read every result with the `/statechart` skill: it prints each violated rule as 
 
 ## Coverage Map & Sync Baseline
 
-- **Covered files SHA-256:** `ace0736d89406709deee5b2eb8b7e1e2d2fe1474bcf1675b2197d07f6cdef19d` (7 files: the 5 modeled files below plus `specs/MeettimeClient.tla` and `specs/MeettimeClient.cfg`; update only after confirming `specs/MeettimeClient.tla` matches all covered files and `bun run verify:tla` passes; enforced by `bun run verify:tla-sync`).
+- **Covered files SHA-256:** `738b68319d266954e9bd34f7717cbe7d7f75a956622bc0c5bf70a3ee49fc2605` (7 files: the 5 modeled files below plus `specs/MeettimeClient.tla` and `specs/MeettimeClient.cfg`; update only after confirming `specs/MeettimeClient.tla` matches all covered files and `bun run verify:tla` passes; enforced by `bun run verify:tla-sync`).
 - **Model size:** 1,497 states generated, 336 distinct states, depth 11 (`<= 500` distinct states).
 - **Initial state correspondence:** `Init` in `specs/MeettimeClient.tla` represents the post-`onMount` booted client state (after `client.boot()` reads `localStorage` and dispatches the initial `FetchSchedule` effect), not the prerendered SSR HTML shell.
 - **Files and functions modeled 1-to-1:**

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const SELECTED_SUBJECTS_KEY = 'meettime-selected-subjects';
 const SELECTED_LEVELS_KEY = 'meettime-selected-levels';
@@ -91,6 +91,14 @@ interface LayoutShiftEntry extends PerformanceEntry {
 	readonly value: number;
 	readonly hadRecentInput: boolean;
 	readonly sources?: ReadonlyArray<{ readonly node?: Element | null }>;
+}
+
+async function countTextLines(locator: Locator): Promise<number> {
+	return locator.evaluate((element) => {
+		const range = document.createRange();
+		range.selectNodeContents(element);
+		return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+	});
 }
 
 async function readLayoutMetrics(page: Page) {
@@ -194,7 +202,8 @@ test.describe('initial document preload and CLS', () => {
 	for (const viewport of [
 		{ width: 1280, height: 800, label: 'desktop 1280x800' },
 		{ width: 640, height: 800, label: 'narrow tablet 640x800' },
-		{ width: 390, height: 844, label: 'mobile 390x844' }
+		{ width: 390, height: 844, label: 'mobile 390x844' },
+		{ width: 360, height: 800, label: 'compact mobile 360x800' }
 	]) {
 		test(`zero unexpected layout shift across load and interactions (${viewport.label})`, async ({
 			browser
@@ -235,7 +244,12 @@ test.describe('initial document preload and CLS', () => {
 			releaseSchedule();
 			await ready(page);
 			await page.evaluate(() => document.fonts.ready);
-			await expect(page.locator('footer')).toContainText('Spring 2027');
+			const footer = page.locator('footer');
+			await expect(footer).toContainText('Spring 2027');
+			const updated = footer.locator('time');
+			await expect(updated).toHaveText('Updated Dec 21, 2026');
+			await expect(updated).toHaveAttribute('datetime', '2026-12-21T20:00:00.000Z');
+			expect(await countTextLines(updated)).toBe(1);
 
 			const readyMetrics = await readLayoutMetrics(page);
 			expect(readyMetrics).toEqual(loadingMetrics);
@@ -338,6 +352,9 @@ test.describe('meettime app', () => {
 
 		const footer = page.locator('footer');
 		await expect(footer.locator('span').first()).toHaveText('Fall 2026');
+		const updated = footer.locator('time');
+		await expect(updated).toHaveText('Updated Sep 15, 2026');
+		await expect(updated).toHaveAttribute('datetime', '2026-09-15T14:00:00.000Z');
 		const github = footer.getByRole('link', { name: 'GitHub', exact: true });
 		await expect(github).toHaveAttribute('href', 'https://github.com/Lomzem/meettime');
 		await expect(github).not.toHaveAttribute('target', '_blank');
@@ -832,7 +849,14 @@ test.describe('meettime app', () => {
 		await secondPage.close();
 	});
 
-	test('load failure shows Schedule unavailable alert and Retry recovers', async ({ page }) => {
+	test('load failure shows Schedule unavailable alert and Retry recovers without layout shift', async ({
+		page
+	}) => {
+		await installClsObserver(page);
+		let releaseRetry!: () => void;
+		const retryGate = new Promise<void>((resolve) => {
+			releaseRetry = resolve;
+		});
 		let failNext = true;
 		await page.route('**/schedule.json*', async (route) => {
 			if (failNext) {
@@ -840,7 +864,13 @@ test.describe('meettime app', () => {
 				await route.fulfill({ status: 500, body: 'Internal Server Error' });
 				return;
 			}
-			await route.continue();
+			const response = await route.fetch();
+			const payload = (await response.json()) as Record<string, unknown>;
+			await retryGate;
+			await route.fulfill({
+				response,
+				json: { ...payload, generatedAt: '2026-12-21T20:00:00.000Z' }
+			});
 		});
 
 		await page.goto('./');
@@ -850,9 +880,22 @@ test.describe('meettime app', () => {
 		const alertBox = await alert.boundingBox();
 		expect(alertBox).not.toBeNull();
 		expect(Math.round(alertBox!.height)).toBe(36);
+		const footer = page.locator('footer');
+		const updated = footer.locator('time');
+		await expect(updated).toHaveCount(0);
+		const failedFooterBox = await footer.boundingBox();
+		expect(failedFooterBox).not.toBeNull();
 
 		await alert.getByRole('button', { name: 'Retry' }).click();
+		await expect(page.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+		// Chromium flags shifts within 500ms of input as hadRecentInput, which the observer ignores.
+		await page.waitForTimeout(600);
+		releaseRetry();
 		await ready(page);
+		await expect(updated).toHaveText('Updated Dec 21, 2026');
+		await expect(updated).toHaveAttribute('datetime', '2026-12-21T20:00:00.000Z');
+		expect(await footer.boundingBox()).toEqual(failedFooterBox);
+		expect(await readClsReport(page)).toEqual({ cls: 0, shifts: [] });
 		await expect(alert).toBeHidden();
 		await expect(subjectTrigger(page)).toBeFocused();
 	});
